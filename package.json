@@ -1,0 +1,20 @@
+{
+  "name": "gattini-in-fila",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "tsc --noEmit",
+    "test": "node build.mjs --test && node --test test/out/session.test.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "aedes": "^2.2.1",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2",
+    "ws": "^8.23.4"
+  },
+  "dependencies": {
+    "mqtt": "^5.18.1"
+  }
+}
