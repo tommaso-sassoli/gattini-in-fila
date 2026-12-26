@@ -331,6 +331,10 @@ test('chi esce a metà non fa aspettare gli altri 90 secondi', () => {
   finish(a); c.bye(); w.off.add('c'); w.run(3000); finish(b); w.run(12000); assert.equal(a.room!.phase, 'play')
   w.run(5000); assert.deepEqual(b.room!.scores, { a: 3, b: 2, c: 0 })
 })
+test('chi ha finito può ancora fare i dispetti rimasti', () => {
+  const { w, ps: [a, b] } = room(['a', 'b'], 'dispetti')
+  finish(a); assert.ok(a.powers.length > 0); assert.ok(a.cast(0, 'b')); w.run(1000); assert.equal(b.curses().length, 1)
+})
 test('scadenza: 90 secondi dal primo che finisce', () => {
   const { w, ps: [a, b, c] } = room(['a', 'b', 'c'])
   finish(b); w.run(60000); finish(c); w.run(25000); assert.equal(a.room!.phase, 'play'); assert.ok(a.canPlay)

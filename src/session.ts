@@ -436,7 +436,8 @@ export class Session {
   targets() { return this.room!.roster.filter(id => { const s = this.live(id); return id !== this.pid && s && !s.calm && !s.done && !s.out && this.isOnline(id) }) }
   cast(i: number, to: string) {
     const p = this.powers[i]
-    if (!p || !this.canPlay || !this.targets().includes(to)) return false
+    // Anche chi ha già finito può usare i dispetti rimasti.
+    if (!p || this.room!.phase !== 'play' || !this.playing || this.now() < this.myStart || !this.targets().includes(to)) return false
     this.powers.splice(i, 1)
     this.me.casts.push({ id: uid(this.env.random), p, to, t: this.now() })
     this.changed()

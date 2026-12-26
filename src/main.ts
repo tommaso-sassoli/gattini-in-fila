@@ -307,7 +307,7 @@ function drawPlay() {
     else if (r.mode !== 'solo' && s.me.out) veil = `<div class="veil light"><p><strong>Pesciolini finiti</strong><br>Ogni errore ne costa uno: per questo round sei fuori. Aspetta gli altri.</p></div>`
     for (const c of curses) {
       let h = 0; for (const ch of c.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0
-      if (c.p === 'nebbia') veil += `<div class="fog" style="left:${8 + h % 36}%;top:${8 + (h >> 8) % 36}%;width:46%;height:46%">${icons.nebbia}</div>`
+      if (c.p === 'nebbia') veil += `<div class="fog" style="left:${8 + h % 36}%;top:${8 + (h >>> 8) % 36}%;width:46%;height:46%">${icons.nebbia}</div>`
       if (c.p === 'gatto') veil += `<div class="walker" style="top:${10 + h % 45}%">${cat(s.who(c.from).fur, 'felice')}</div>`
     }
   }
