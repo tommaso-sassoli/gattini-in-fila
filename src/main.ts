@@ -5,7 +5,7 @@ import { feedback, hapticPad, play, prepare, sleep, unlock } from './sound'
 import { L, lang } from './i18n'
 import { cat, cross, earShape, figure, fish, FURS, icons } from './art'
 import { COLOR_NAMES, type Step } from './game'
-import { Net, newSecret, validSecret } from './net'
+import { Net, newCode, newId, readCode, showCode, validSecret } from './net'
 import { cleanBonus, Session, type Diff, type Env, type Mode, type Power, type Snap } from './session'
 
 const $ = (id: string) => document.getElementById(id)
@@ -47,7 +47,7 @@ const MODES: Record<Exclude<Mode, 'solo'>, [string, string]> = {
 const POWERS: Record<Power, string> = L({ nebbia: 'Nebbia', gatto: 'Zampette', sbiadito: 'Scolora' }, { nebbia: 'Fog', gatto: 'Paws', sbiadito: 'Fade' })
 const EMOJI = ['😹', '😻', '🙀', '😾', '👏']
 
-const pid = store.get('pid') ?? (() => { const p = newSecret().slice(0, 10); store.set('pid', p); return p })()
+const pid = store.get('pid') ?? (() => { const p = newId(); store.set('pid', p); return p })()
 const profile = { name: store.get('name') ?? '', fur: Number(store.get('fur') ?? 0), calm: store.get('calm') === '1' }
 
 let S: Session | null = null
@@ -127,7 +127,7 @@ function leave() {
 }
 async function share() {
   const url = location.href
-  const text = L(`${profile.name} ti sfida a Gattini in fila`, `${profile.name} challenges you to Kittens in a Row`)
+  const code = showCode(secret), text = L(`${profile.name} ti sfida a Gattini in fila${code ? `. Codice della stanza: ${code}` : ''}`, `${profile.name} challenges you to Kittens in a Row${code ? `. Room code: ${code}` : ''}`)
   if (navigator.share) { try { await navigator.share({ title: TITLE, text, url }); return } catch (e) { if ((e as Error).name === 'AbortError') return } }
   try { await navigator.clipboard.writeText(url); toast(L('Link copiato: mandalo a chi vuoi', 'Link copied: send it to anyone you like')) } catch { prompt(L('Copia questo link', 'Copy this link'), url) }
 }
@@ -185,14 +185,14 @@ function homeHtml() {
   <h1>${TITLE}</h1><p>${guest ? L('Ti hanno invitato in una stanza. Scegli nome e gatto, poi entra.', 'You are invited to a room. Pick a name and a cat, then join.') : L('Un rompicapo di gatti da giocare insieme, ognuno dal suo telefono.', 'A cat puzzle to play together, each on your own phone.')}</p>${found ? saveHtml() : ''}
   <h2><label for="name">${L('Come ti chiami?', 'What is your name?')}</label></h2><input class="field" id="name" maxlength="14" autocomplete="given-name" value="${esc(profile.name)}">
   <h2>${L('Il tuo gatto', 'Your cat')}</h2><div class="furs">${FURS.map((f, i) => `<button data-a="fur" data-v="${i}" aria-label="${f.name}" aria-pressed="${i === profile.fur}">${cat(i)}</button>`).join('')}</div>
-  <div class="stack">${lead ? `<button class="btn main" data-a="join">${guest ? L('Entra nella stanza', 'Join the room') : L('Torna nella vostra stanza', 'Back to your room')}</button>` : ''}<button class="btn ${lead ? '' : 'main'}" data-a="create">${lead ? L('Crea un\'altra stanza', 'Create another room') : L('Crea una stanza', 'Create a room')}</button><button class="btn" data-a="daily">${L('Sfida del giorno', 'Daily challenge')}${done ? L(', fatta in ', ', solved in ') + clock(done) : ''}</button><button class="btn" data-a="solo">${L('Gioca da solo, livello', 'Play alone, level')} ${Number(store.get('level') ?? 1)}</button></div>
+  <div class="stack">${lead ? `<button class="btn main" data-a="join">${guest ? L('Entra nella stanza', 'Join the room') : L('Torna nella vostra stanza', 'Back to your room')}</button>` : ''}<button class="btn ${lead ? '' : 'main'}" data-a="create">${lead ? L('Crea un\'altra stanza', 'Create another room') : L('Crea una stanza', 'Create a room')}</button>${guest ? '' : `<button class="btn" data-a="havecode">${L('Entra con un codice', 'Join with a code')}</button><div class="codice" id="codebox" hidden><input class="field" id="roomcode" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" aria-label="${L('Codice della stanza', 'Room code')}" placeholder="${L('Codice', 'Code')}"><button class="btn main" data-a="entercode">${L('Entra', 'Join')}</button></div>`}<button class="btn" data-a="daily">${L('Sfida del giorno', 'Daily challenge')}${done ? L(', fatta in ', ', solved in ') + clock(done) : ''}</button><button class="btn" data-a="solo">${L('Gioca da solo, livello', 'Play alone, level')} ${Number(store.get('level') ?? 1)}</button></div>
   <div class="panel suoni">${soundSwitch()}</div><div class="seg lingua" role="radiogroup" aria-label="Lingua / Language">${opt('lang', 'it', 'Italiano', lang === 'it', false)}${opt('lang', 'en', 'English', lang === 'en', false)}</div>
   <h2>${L('I tuoi progressi', 'Your progress')}</h2><p class="muted">${L('Si salvano da soli su questo telefono. Con il link li ritrovi anche altrove.', 'They are saved on this phone automatically. With the link you can get them back anywhere.')}</p>
   <div class="stack progressi"><button class="btn" data-a="save">${L('Salva con un link', 'Save with a link')}</button><button class="btn" data-a="havelink">${L('Ho già un link', 'I have a link')}</button><input class="field" id="savelink" hidden autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${L('Incolla qui il link', 'Paste the link here')}" placeholder="${L('Incolla qui il link', 'Paste the link here')}"></div><h2>${L('Regole', 'Rules')}</h2>${rules}`
 }
 const lobbyHtml = `<div class="top"><button class="round" data-a="leave" aria-label="${L('Esci dalla stanza', 'Leave the room')}">${icons.back}</button><button id="net" data-a="net"></button></div>
   <h2>${L('Chi c\'è', 'Who is here')}</h2><div class="panel" id="who"></div>
-  <div class="stack"><button class="btn" data-a="share">${L('Invita con un link', 'Invite with a link')}</button></div>
+  <div id="code"></div><div class="stack"><button class="btn" data-a="share">${L('Invita con un link', 'Invite with a link')}</button></div>
   <h2>${L('A cosa giochiamo', 'Game mode')}</h2><div class="modes" role="radiogroup" id="modes"></div>
   <h2>${L('Difficoltà', 'Difficulty')}</h2><div class="seg" role="radiogroup" id="diff"></div>
   <h2>${L('Quanti round', 'Rounds')}</h2><div class="seg" role="radiogroup" id="rounds"></div>
@@ -225,7 +225,7 @@ function draw() {
     app.classList.remove('nuovo'); void app.offsetWidth; app.classList.add('nuovo')
   }
   if ($('net')) { $('net')!.className = 'net' + (net?.connected ? ' on' : ''); put('net', net?.connected ? L('Collegato', 'Connected') : L('Mi collego…', 'Connecting…')) }
-  if (want === 'wait') put('waitmsg', net?.connected ? L('Appena chi ti ha invitato apre il gioco, entri da solo.', 'You will join as soon as the person who invited you opens the game.') : L('Mi sto collegando. Se non succede nulla, prova un\'altra rete o passa dal Wi-Fi ai dati.', 'Connecting. If nothing happens, try another network or switch from Wi-Fi to mobile data.'))
+  if (want === 'wait') put('waitmsg', net?.connected ? (showCode(secret) ? L(`Codice ${showCode(secret)}. `, `Code ${showCode(secret)}. `) : '') + L('Appena chi ti ha invitato apre il gioco, entri da solo. Se è già dentro, controlla che il codice sia giusto.', 'You will join as soon as the person who invited you opens the game. If they are already in, check the code.') : L('Mi sto collegando. Se non succede nulla, prova un\'altra rete o passa dal Wi-Fi ai dati.', 'Connecting. If nothing happens, try another network or switch from Wi-Fi to mobile data.'))
   if (want === 'lobby') drawLobby()
   if (want === 'final') drawFinal()
   if (want.startsWith('play')) drawPlay()
@@ -235,6 +235,7 @@ const opt = (a: string, v: string | number, label: string, on: boolean, dis: boo
 function drawLobby() {
   const s = S!, r = s.room!, lead = s.leading
   const ids = [...new Set([...s.online, ...r.roster.filter(id => s.snapOf(id))])]
+  put('code', showCode(secret) ? `<button class="panel stanza" data-a="copycode"><span>${L('Codice della stanza', 'Room code')}</span><b>${showCode(secret)}</b></button>` : '')
   put('who', ids.map(id => { const p = s.snapOf(id)!; return `<div class="row who ${s.isOnline(id) ? '' : 'off'}"><span class="av">${cat(p.fur)}</span><span class="nm">${esc(p.name)}${id === pid ? L(' (tu)', ' (you)') : ''}${r.wins[id] ? `<br><span class="muted">${r.wins[id]} ${r.wins[id] === 1 ? L('partita vinta', 'match won') : L('partite vinte', 'matches won')}</span>` : ''}</span>${lead ? `<button class="tag" data-a="easy" data-v="${esc(id)}" aria-pressed="${!!r.easy[id]}">${r.easy[id] ? L('Con aiutino', 'Has a boost') : L('Dai un aiutino', 'Give a boost')}</button>` : r.easy[id] ? `<span class="muted">${L('con aiutino', 'has a boost')}</span>` : ''}</div>`}).join('') + `<p class="muted">${L('Con l\'aiutino si hanno 5 pesciolini e più aiuti.', 'A boost gives 5 fish and more hints.')}</p>`)
   put('modes', (Object.keys(MODES) as (keyof typeof MODES)[]).map(m => `<button class="mode" role="radio" data-a="mode" data-v="${m}" aria-checked="${r.mode === m}" ${lead ? '' : 'disabled'}><b>${MODES[m][0]}</b><span class="muted">${MODES[m][1]}</span></button>`).join(''))
   put('diff', ([['morbida', L('Morbida', 'Gentle')], ['giusta', L('Giusta', 'Medium')], ['tosta', L('Tosta', 'Tough')]] as const).map(([v, l]) => opt('diff', v, l, r.diff === v, !lead)).join(''))
@@ -495,7 +496,7 @@ app.addEventListener('click', e => {
   switch (b.dataset.a) {
     case 'lang': if (v !== lang) { needName(true); store.set('lang', v); location.reload() } break
     case 'fur': profile.fur = +v; store.set('fur', v); app.querySelectorAll('.furs button').forEach((x, i) => x.setAttribute('aria-pressed', String(i === +v))); break
-    case 'create': if (needName()) enter(newSecret(), true); break
+    case 'create': if (needName()) enter(newCode(), true); break
     case 'join': if (needName()) enter(linkSecret() || store.get('last')!, false); break
     case 'daily': if (needName()) daily(); break
     case 'sharedaily': shareDaily(); break
@@ -503,10 +504,13 @@ app.addEventListener('click', e => {
     case 'save': if (needName()) shareSave(); break
     case 'havelink': { const i = $('savelink') as HTMLInputElement; i.hidden = false; i.focus(); break }
     case 'load': loadSave(); break
+    case 'havecode': { const x = $('codebox')!; x.hidden = !x.hidden; if (!x.hidden) $('roomcode')!.focus(); break }
+    case 'entercode': enterCode(true); break
+    case 'copycode': copyCode(); break
     case 'noload': closeSave(); break
     case 'copysave': copy(foundLink, L('Link copiato: ora incollalo nel gioco aperto dall\'icona', 'Link copied: now paste it in the app')); break
     case 'solo': if (needName()) solo(); break
-    case 'leave': if (!s?.room || s.room.phase !== 'play' || s.room.mode === 'solo' || confirm(L('Esci dalla partita? Puoi rientrare dallo stesso link.', 'Leave the match? You can come back with the same link.'))) leave(); break
+    case 'leave': if (!s?.room || s.room.phase !== 'play' || s.room.mode === 'solo' || confirm(L('Esci dalla partita? Puoi rientrare con lo stesso codice o link.', 'Leave the match? You can come back with the same code or link.'))) leave(); break
     case 'net': alert(net ? `${L('Servizi di collegamento (ne basta uno, lo stesso per tutti):', 'Connection services (one is enough, the same for everyone):')}\n\n${net.report().join('\n')}` : L('Collegamento in corso', 'Connecting')); break
     case 'share': share(); break
     case 'easy': s.configure({ easy: { ...s.room!.easy, [v]: !s.room!.easy[v] } }); break
@@ -532,7 +536,15 @@ app.addEventListener('click', e => {
     case 'hit': if (aim >= 0 && s.targets().includes(v)) { const i = aim; aim = -1; if (s.cast(i, v)) toast(L(`Dispetto a ${s.snapOf(v)?.name}!`, `Prank on ${s.snapOf(v)?.name}!`)) } break
   }
 })
-app.addEventListener('input', e => { const t = e.target as HTMLInputElement; if (t.id === 'savelink') offerSave(t.value) })
+/** Con il sesto carattere si entra da soli; il pulsante serve a chi sbaglia o incolla. */
+function enterCode(asked: boolean) {
+  const t = $('roomcode') as HTMLInputElement, c = readCode(t.value)
+  if (!c) { if (asked) { t.focus(); toast(L('Il codice ha 6 caratteri, senza O, 0, I, 1, L, U e V', 'The code has 6 characters, never O, 0, I, 1, L, U or V')) } return }
+  if (needName()) enter(c, false)
+}
+async function copyCode() { try { await navigator.clipboard.writeText(showCode(secret)); toast(L('Codice copiato', 'Code copied')) } catch { toast(showCode(secret)) } }
+app.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.target as Element).id === 'roomcode') enterCode(true) })
+app.addEventListener('input', e => { const t = e.target as HTMLInputElement; if (t.id === 'savelink') offerSave(t.value); if (t.id === 'roomcode') enterCode(false) })
 app.addEventListener('change', e => {
   const t = e.target as HTMLInputElement
   if (t.id === 'savelink' && t.value.trim() && !readSave(t.value)) toast(L('Questo non è un link di salvataggio completo', 'This is not a complete save link'))

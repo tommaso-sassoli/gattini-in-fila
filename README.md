@@ -7,7 +7,7 @@ Rompicapo di gatti da giocare in contemporanea, ognuno dal suo telefono. Una sol
 ## Metterlo online con GitHub Pages
 **Modo semplice, dal browser**
 1. Crea un repository pubblico su GitHub.
-2. "Add file", "Upload files": trascina i tre file di `dist/` (`index.html`, `icona.png`, `manifest.webmanifest`) e conferma.
+2. "Add file", "Upload files": trascina i file di `dist/` (`index.html`, `versione.txt`, `icona.png`, `manifest.webmanifest`) e conferma.
 3. Settings, Pages, Source "Deploy from a branch", ramo `main`, cartella `/ (root)`, Save.
 4. Dopo un paio di minuti il gioco è su `https://TUO-NOME.github.io/NOME-REPOSITORY/`.
 
@@ -18,11 +18,11 @@ Va bene qualunque altro hosting statico, purché in HTTPS.
 ## Come funziona
 - `src/game.ts`: regole, generatore (una sola soluzione, senza tirare a indovinare), suggerimenti.
 - `src/session.ts`: stanza, modi di gioco, punti, rientro. Ognuno pubblica la propria scheda completa, quindi i messaggi persi si recuperano da soli.
-- `src/net.ts`: tre broker MQTT pubblici usati insieme (EMQX, HiveMQ, Eclipse); messaggi cifrati con la chiave che sta nel link dopo `#`.
+- `src/net.ts`: tre broker MQTT pubblici usati insieme (EMQX, HiveMQ, Eclipse); messaggi cifrati. Ogni stanza ha un codice di 6 caratteri, da scrivere a mano o già dentro il link dopo `#`; la chiave si ricava da lì (PBKDF2).
 - `src/main.ts`, `art.ts`, `style.css`: interfaccia. `src/disegni/`: gatti, sfondo, bordi e caratteri, già pronti.
 - `grafica/`: il codice che disegna i gatti (`matita.js`) e rigenera `src/disegni/` (`node grafica/genera.mjs`). Caratteri Chelsea Market e Overlock, licenza OFL in `grafica/caratteri/`. `grafica/suoni/`: registrazioni di partenza, licenze e montaggio dei suoni.
 
-I broker pubblici non garantiscono il servizio: ne basta uno raggiungibile da tutti, ma se sono fermi tutti e tre si può giocare solo da soli. Nella stanza, toccando "Collegato" si vede quali rispondono. Chi ha il link può entrare nella stanza: non pubblicarlo.
+I broker pubblici non garantiscono il servizio: ne basta uno raggiungibile da tutti, ma se sono fermi tutti e tre si può giocare solo da soli. Nella stanza, toccando "Collegato" si vede quali rispondono. Chi ha il codice o il link può entrare nella stanza: non pubblicarlo.
 
 ## Punti
 In gara e dispetti: tanti punti quanti i giocatori al primo, uno in meno a ogni posto. Chi finisce **senza errori** prende +2 (in due giocatori +1); in conquista +3. Da soli e insieme, un livello senza errori regala un pesciolino al successivo. Dopo il primo arrivato gli altri hanno 90, 150 o 180 secondi secondo la difficoltà. I valori (`cleanBonus`, `LAST_CALL`) sono scelti in modo che ragionare e tirare a indovinare rendano più o meno uguale: vedi `test/bilancia.ts`, `test/bilancia-conquista.ts` (confronto fra regole) e `test/partite.ts` (partite intere con il motore vero).
@@ -36,5 +36,5 @@ Livello, nome e gatto restano sul telefono (`localStorage`). "Salva con un link"
 ## Prove
 - `npm ci`, poi `npm test`: regole e partite simulate con ritardi, messaggi persi, orologi sbagliati e telefoni spenti.
 - `npm run build && node test/phones.mjs`: quattro stanze da tre telefoni in un browser vero, con broker locale (serve Playwright).
-- `node test/rete.mjs`: guasti di rete. `node test/vibra.mjs`: vibrazione su iPhone. `node test/inglese.mjs`: tutte le schermate in inglese. `node test/salva.mjs`: link di salvataggio.
+- `node test/rete.mjs`: guasti di rete. `node test/vibra.mjs`: vibrazione su iPhone. `node test/inglese.mjs`: tutte le schermate in inglese. `node test/salva.mjs`: link di salvataggio. `node test/codice.mjs`: ingresso con il codice. `node test/aggiorna.mjs`: aggiornamento da soli. `node test/larghezza.mjs`: niente scorrimento di lato.
 - `node test/server.mjs`: broker e pagina locali per provare a mano.

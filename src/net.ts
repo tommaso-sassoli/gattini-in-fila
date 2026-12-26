@@ -1,6 +1,6 @@
 // Trasporto: tre broker MQTT pubblici usati insieme (basta che ne funzioni uno;
 // l'ultimo è sulla porta 443, che passa anche dalle reti più chiuse).
-// I messaggi sono cifrati con AES-GCM; la chiave sta solo dopo il # del link.
+// I messaggi sono cifrati con AES-GCM; la chiave si ricava dal codice della stanza, lo stesso che sta dopo il # del link.
 import { L } from './i18n'
 import mqtt, { type MqttClient } from 'mqtt'
 import type { Envelope } from './session'
@@ -10,8 +10,31 @@ const DEFAULT_BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.
 const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 const unb64 = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))
 
-export const newSecret = () => b64(crypto.getRandomValues(new Uint8Array(16)))
-export const validSecret = (s: string) => /^[\w-]{22}$/.test(s)
+export const newId = () => b64(crypto.getRandomValues(new Uint8Array(16))).slice(0, 10)
+/** Lettere e numeri che non si confondono a voce o a mano: niente O e 0, I, L e 1, U e V. */
+const ALPHABET = 'ABCDEFGHJKMNPQRSTWXYZ23456789'
+export const isCode = (s: string) => s.length === 6 && [...s].every(c => ALPHABET.includes(c))
+export function newCode() {
+  let s = ''
+  while (s.length < 6) { const n = crypto.getRandomValues(new Uint8Array(1))[0]; if (n < 232) s += ALPHABET[n % 29] }   // 232 = 29 × 8: tutte ugualmente probabili
+  return s
+}
+/** Codice scritto a mano (minuscole, spazi, trattini) o link incollato per intero. Vuoto se non è valido. */
+export function readCode(text: string) {
+  const t = text.trim(), h = t.includes('#') ? t.slice(t.lastIndexOf('#') + 1).split(/\s/)[0] : t
+  if (/^[\w-]{22}$/.test(h)) return h
+  const c = h.toUpperCase().replace(/[^A-Z0-9]/g, '')
+  return isCode(c) ? c : ''
+}
+export const showCode = (s: string) => isCode(s) ? `${s.slice(0, 3)} ${s.slice(3)}` : ''
+/** Le stanze create prima dei codici hanno una chiave di 22 caratteri: valgono ancora. */
+export const validSecret = (s: string) => isCode(s) || /^[\w-]{22}$/.test(s)
+/** Dal codice corto alla chiave, con un calcolo lento apposta: provarli tutti costa troppo. */
+async function keyBytes(secret: string) {
+  if (!isCode(secret)) return unb64(secret)
+  const enc = new TextEncoder(), base = await crypto.subtle.importKey('raw', enc.encode(secret), 'PBKDF2', false, ['deriveBits'])
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode('gattini-in-fila:stanza'), iterations: 250000 }, base, 128))
+}
 
 interface Link { url: string; client: MqttClient; heard: number }
 const SILENCE_MS = 12000
@@ -24,7 +47,7 @@ export class Net {
   private constructor(private key: CryptoKey, private topic: string, private me: string, private on: { message(e: Envelope): void; status(): void; ready(): void }) {}
 
   static async open(secret: string, me: string, message: (e: Envelope) => void, status: () => void, ready: () => void) {
-    const raw = unb64(secret)
+    const raw = await keyBytes(secret)
     const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt'])
     const label = new Uint8Array([...new TextEncoder().encode('gattini-in-fila:'), ...raw])
     const topic = 'gattini/' + b64(new Uint8Array(await crypto.subtle.digest('SHA-256', label))).slice(0, 24)
