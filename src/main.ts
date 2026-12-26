@@ -9,6 +9,7 @@ const app = $('app')!
 const esc = (s: unknown) => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
 /** Riscrive un elemento solo se il contenuto è cambiato. */
 let pressed: Element | null = null
+const drawn = new WeakMap<Element, string>()
 const written = new WeakMap<Element, string>()
 function put(id: string, html: string) {
   const el = $(id)
@@ -68,7 +69,7 @@ async function enter(sec: string, create: boolean) {
   let mine: Net | null = null
   const s = new Session(pid, profile.name, profile.fur, profile.calm, env(e => mine?.send(e), () => !!mine?.connected), 'room.' + sec)
   S = s
-  s.onChange = draw
+  s.onChange = redraw
   if (create) s.create('gara')
   draw()
   const n = await Net.open(sec, pid, e => { if (S === s) s.receive(e) }, draw, () => { if (S === s) s.hello() })
@@ -78,7 +79,7 @@ async function enter(sec: string, create: boolean) {
 }
 function solo() {
   S = new Session(pid, profile.name, profile.fur, profile.calm, env(() => {}, () => true), 'solo')
-  S.onChange = draw
+  S.onChange = redraw
   if (S.room?.phase !== 'play') {
     const level = Number(store.get('level') ?? 1)
     S.create('solo'); S.startSolo(level)
@@ -89,7 +90,7 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(
 const dailyTime = () => Number(store.get('daily.' + today()) ?? 0)
 function daily() {
   S = new Session(pid, profile.name, profile.fur, profile.calm, env(() => {}, () => true), 'daily')
-  S.onChange = draw
+  S.onChange = redraw
   if (S.room?.daily !== today()) { S.create('solo'); S.startDaily(today()) }
   draw()
 }
@@ -151,6 +152,13 @@ const playHtml = `<div class="top bar"><button class="round" data-a="leave" aria
   <div class="boardwrap"><div class="board" id="board" role="grid" aria-label="Griglia"></div><div id="over"></div></div>
   <div class="note" id="note" aria-live="polite"></div><div class="powers" id="powers"></div><div class="helps" id="helps"></div><div class="reacts" id="reacts"></div><div id="sheet"></div>`
 
+let queued = false
+/** Più cambiamenti nello stesso fotogramma fanno un solo disegno. */
+function redraw() {
+  if (queued) return
+  queued = true
+  requestAnimationFrame(() => { queued = false; draw() })
+}
 function draw() {
   const r = S?.room
   const want = !S ? 'home' : !r ? 'wait' : r.phase === 'lobby' || (r.phase === 'final' && r.mode === 'solo') ? 'lobby' : r.phase === 'final' ? 'final' : 'play:' + S.key
@@ -160,6 +168,7 @@ function draw() {
     app.innerHTML = want === 'home' ? homeHtml() : want === 'wait' ? `<div class="top"><button class="round" data-a="leave" aria-label="Esci">${icons.back}</button><button id="net" data-a="net"></button></div><div class="hero"><span>${cat(profile.fur)}</span></div><h1>Cerco la stanza</h1><p id="waitmsg"></p>` : want === 'lobby' ? lobbyHtml : want === 'final' ? '<div id="final"></div>' : playHtml
     if (want.startsWith('play')) buildBoard()
     scrollTo(0, 0)
+    app.classList.remove('nuovo'); void app.offsetWidth; app.classList.add('nuovo')
   }
   if ($('net')) { $('net')!.className = 'net' + (net?.connected ? ' on' : ''); put('net', net?.connected ? 'Collegato' : 'Mi collego…') }
   if (want === 'wait') put('waitmsg', net?.connected ? 'Appena chi ti ha invitato apre il gioco, entri da solo.' : 'Mi sto collegando. Se non succede nulla, prova un\'altra rete o passa dal Wi-Fi ai dati.')
@@ -187,7 +196,7 @@ function drawLobby() {
 
 function buildBoard() {
   const s = S!, g = s.grid, b = $('board')!
-  b.style.gridTemplateColumns = `repeat(${g.n},minmax(0,1fr))`
+  b.style.gridTemplateColumns = b.style.gridTemplateRows = `repeat(${g.n},minmax(0,1fr))`
   // Le caselle della stessa zona sono unite fra loro: la zona si riconosce anche senza distinguere i colori.
   b.innerHTML = g.reg.map((k, i) => {
     const col = `var(--c${g.pal[k]})`, join: string[] = []
@@ -202,8 +211,9 @@ function buildBoard() {
     else if (e.key === 'Enter') { e.preventDefault(); place(c) }
     else if (e.key === ' ') { e.preventDefault(); s.setMarks([c], s.crosses().has(c) ? 0 : 1) }
   }
+  let q = b.getBoundingClientRect()
   const at = (e: PointerEvent) => {
-    const q = b.getBoundingClientRect()
+    if (e.type === 'pointerdown') q = b.getBoundingClientRect()
     const x = Math.floor(((e.clientX - q.left) / q.width) * g.n), y = Math.floor(((e.clientY - q.top) / q.height) * g.n)
     return x < 0 || y < 0 || x >= g.n || y >= g.n ? -1 : y * g.n + x
   }
@@ -286,11 +296,18 @@ function drawPlay() {
   const target = new Set(tip?.cells), focus = new Set(tip?.focus)
   const board = $('board')!
   const curses = s.curses()
-  board.className = 'board' + (tip ? ' dimmed' : '') + (curses.some(c => c.p === 'sbiadito') ? ' sbiadito' : '')
+  const boardClass = 'board' + (tip ? ' dimmed' : '') + (curses.some(c => c.p === 'sbiadito') ? ' sbiadito' : '')
+  if (board.className !== boardClass) board.className = boardClass
   for (let i = 0; i < g.reg.length; i++) {
     const el = board.children[i] as HTMLElement, owner = cats.get(i)
-    const html = owner !== undefined ? `<div class="in">${cat(s.who(owner).fur, solved ? 'felice' : 'ok')}</div>` : reveal?.has(i) ? `<div style="opacity:.55">${cat(profile.fur, 'ko')}</div>` : xs.has(i) ? cross : ''
-    if (written.get(el) !== html) { el.innerHTML = html; written.set(el, html) }
+    const mood = solved ? 'felice' : 'ok'
+    const what = owner !== undefined ? 'g' + s.who(owner).fur + mood : reveal?.has(i) ? 'r' : xs.has(i) ? 'x' : ''
+    if (drawn.get(el) !== what) {
+      drawn.set(el, what)
+      el.innerHTML = owner !== undefined ? `<div class="in">${cat(s.who(owner).fur, mood)}</div>` : reveal?.has(i) ? `<div style="opacity:.55">${cat(profile.fur, 'ko')}</div>` : xs.has(i) ? cross : ''
+      // A griglia finita i gatti saltano uno dopo l'altro.
+      if (owner !== undefined && solved) { el.classList.add('festa'); (el.firstElementChild as HTMLElement).style.animationDelay = `${((i / g.n) | 0) * 60}ms` }
+    }
     el.classList.toggle('target', target.has(i)); el.classList.toggle('focus', focus.has(i))
     el.classList.toggle('own', r.mode === 'conquista' && owner === pid)
     const lab = `Riga ${(i / g.n | 0) + 1}, colonna ${i % g.n + 1}, ${COLOR_NAMES[g.pal[g.reg[i]]]}${owner !== undefined ? ', gatto' : xs.has(i) ? ', X' : ''}`
@@ -438,6 +455,7 @@ const release = () => setTimeout(() => { pressed = null }, 0)
 document.addEventListener('pointerup', release, true)
 document.addEventListener('pointercancel', release, true)
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && helpOpen) { helpOpen = false; draw() } })
+window.addEventListener('pagehide', () => S?.flush())
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) S?.flush()
   if (!document.hidden && net) { net.wake(); S?.hello() } })

@@ -143,7 +143,7 @@ export class Session {
   }
   hello() { this.emit({ k: 'hello' }); this.publish(true); this.bestRtt = Infinity; this.ping() }
   /** Manda subito l'ultima mossa, se era in attesa. */
-  flush() { if (this.dirty) this.publish(true) }
+  flush() { if (this.unsaved) this.persist(); if (this.dirty) this.publish(true) }
   bye() { this.flush(); this.emit({ k: 'bye' }) }
   private ping() { this.lastPing = this.env.now(); if (!this.leading) this.emit({ k: 'ping', t: this.env.now() }) }
 
@@ -162,8 +162,10 @@ export class Session {
     this.env.save(this.store, JSON.stringify({ room: this.room, me: this.me, used: this.used, powers: this.powers, offset: this.offset, seq: this.seq, peers, at: this.env.now() }))
     this.savedAt = this.env.now()
   }
-  private changed() {
-    this.persist()
+  /** Le X si salvano entro un quarto di secondo (vedi tick): scrivere a ogni casella rallenterebbe il trascinamento. */
+  private changed(light = false) {
+    if (light) this.unsaved = true
+    else this.persist()
     this.publish()
     this.onChange()
   }
@@ -371,7 +373,7 @@ export class Session {
     if (!stroke || !this.undoStack.length) this.undoStack.push({ cells: [] })
     const top = this.undoStack.at(-1)!
     for (const c of todo) { top.cells.push([c, v ? 0 : 1]); this.me.marks[c] = [v, this.now()] }
-    this.changed()
+    this.changed(true)
   }
   undo() {
     if (!this.canPlay) return

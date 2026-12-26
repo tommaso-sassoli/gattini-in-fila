@@ -13,6 +13,10 @@ h1{font-size:34px;line-height:1.05;font-weight:800;letter-spacing:-.02em}
 h2{font-size:19px;font-weight:750;margin:22px 0 8px}
 .muted{color:#906660;font-size:14px}
 .btn{display:block;width:100%;padding:14px 18px;border-radius:18px;font-weight:750;font-size:18px;background:var(--card);box-shadow:var(--shadow);text-align:center}
+main.nuovo{animation:entra .2s ease-out}
+.btn,.round,.help,.power,.rival,.mode,.reacts button,.furs button{transition:transform .12s ease-out,opacity .15s,border-color .15s}
+.btn:active:not(:disabled),.mode:active:not(:disabled){transform:scale(.97)}
+.round:active,.help:active:not(:disabled),.power:active,.reacts button:active,.furs button:active{transform:scale(.88)}
 .btn.main{background:var(--pink);color:#fff}
 .btn+.btn{margin-top:10px}
 .round{width:44px;height:44px;border-radius:50%;background:var(--card);box-shadow:var(--shadow);padding:11px;flex:none}
@@ -78,10 +82,12 @@ h2{font-size:19px;font-weight:750;margin:22px 0 8px}
 .tab{align-self:center;display:flex;gap:3px;background:var(--card);border-radius:18px 18px 0 0;padding:7px 16px 0}
 .tab span{width:clamp(20px,6.4vw,29px);height:clamp(20px,6.4vw,29px)}
 .boardwrap{background:var(--card);border-radius:18px;padding:8px;position:relative;margin:0 -4px}
-.board{--g:clamp(2px,.9vw,4px);display:grid;gap:var(--g);position:relative;touch-action:none;user-select:none;-webkit-user-select:none;transition:filter .3s}
-.cell{aspect-ratio:1;border-radius:18%;position:relative;padding:4%;box-shadow:var(--j,0 0 0 transparent)}
-.cell svg{pointer-events:none}
-.cell .in{animation:pop .22s}
+.board{--g:clamp(2px,.9vw,4px);display:grid;grid-auto-rows:0;aspect-ratio:1;contain:layout style;gap:var(--g);position:relative;touch-action:none;user-select:none;-webkit-user-select:none;transition:filter .3s}
+.cell{min-width:0;min-height:0;border-radius:18%;position:relative;box-shadow:var(--j,0 0 0 transparent)}
+/* Il disegno è fuori dal flusso: in Safari, altrimenti, allargherebbe la casella e sposterebbe la griglia. */
+.cell>*{position:absolute;inset:4%;width:92%;height:92%;pointer-events:none}
+.cell .in{animation:gatto .34s cubic-bezier(.3,1.6,.5,1)}
+.cell.festa .in{animation:festa .5s ease-in-out both}
 .cell.bad{animation:shake .4s}
 .cell.target{box-shadow:inset 0 0 0 4px #fff,0 0 0 3px var(--pink);z-index:1}
 .dimmed .cell:not(.focus):not(.target){opacity:.42}
@@ -92,6 +98,7 @@ h2{font-size:19px;font-weight:750;margin:22px 0 8px}
 .walker{position:absolute;width:36%;z-index:4;animation:walk 3s linear infinite alternate;pointer-events:none}
 @keyframes walk{0%{left:-6%}49%{transform:rotate(-7deg)}50%{transform:rotate(7deg)}100%{left:70%}}
 .veil{position:absolute;inset:0;border-radius:18px;background:#fffffff2;z-index:6;display:grid;place-items:center;text-align:center;padding:20px;align-content:center;gap:6px}
+
 .veil b{font-size:64px;line-height:1;font-weight:800;color:var(--pink)}
 .veil.light{background:#ffffffb8}
 .note[hidden]{display:none}
@@ -107,7 +114,7 @@ h2{font-size:19px;font-weight:750;margin:22px 0 8px}
 .reacts button{font-size:23px;width:44px;height:40px}
 
 .sheet{position:fixed;inset:0;background:#5b352f80;z-index:10;display:grid;place-items:end center}
-.sheet>div{background:var(--bg);width:100%;max-width:480px;border-radius:26px 26px 0 0;padding:22px 18px calc(18px + env(safe-area-inset-bottom));animation:up .25s;max-height:92vh;max-height:92dvh;overflow:auto}
+.sheet>div{background:var(--bg);width:100%;max-width:480px;border-radius:26px 26px 0 0;padding:22px 18px calc(18px + env(safe-area-inset-bottom));animation:up .28s cubic-bezier(.2,.9,.3,1);max-height:92vh;max-height:92dvh;overflow:auto}
 .sheet h1{font-size:28px;margin-bottom:4px}
 .score{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:2px solid var(--line)}
 .score:last-child{border:0}.score .av{width:40px;height:40px;flex:none}.score .nm{flex:1;font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis}
@@ -123,6 +130,9 @@ h2{font-size:19px;font-weight:750;margin:22px 0 8px}
 .peek{position:fixed;inset:auto 0 0;z-index:10;padding:12px 12px calc(14px + env(safe-area-inset-bottom));max-width:480px;margin:auto}
 #toast{position:fixed;left:50%;top:calc(58px + env(safe-area-inset-top));transform:translate(-50%,-20px);background:#5b352f;color:#fff;padding:11px 17px;border-radius:14px;opacity:0;transition:.2s;pointer-events:none;z-index:20;width:max-content;max-width:90vw;text-align:center;font-size:15px}
 #toast.on{opacity:1;transform:translate(-50%,0)}
+@keyframes gatto{from{transform:scale(.3)}}
+@keyframes festa{40%{transform:translateY(-22%) rotate(-7deg)}70%{transform:translateY(4%)}}
+@keyframes entra{from{opacity:0}}
 @keyframes pop{from{transform:scale(.4)}70%{transform:scale(1.12)}}
 @keyframes shake{20%,60%{transform:translateX(-5px)}40%,80%{transform:translateX(5px)}}
 @keyframes up{from{transform:translateY(40px);opacity:0}}
