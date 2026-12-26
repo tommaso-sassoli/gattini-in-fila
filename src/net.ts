@@ -65,6 +65,8 @@ export class Net {
     })
   }
   get connected() { return this.links.some(l => l.client.connected) }
+  /** Per capire che succede quando non ci si collega: broker per broker. */
+  report() { return this.links.map(l => `${new URL(l.url).hostname}: ${l.client.connected ? 'ok' : 'non risponde'}`) }
   /** Di nuovo in primo piano: entro 3 secondi si deve sentire l'eco del saluto appena mandato. */
   wake() {
     this.lastCheck = Date.now()

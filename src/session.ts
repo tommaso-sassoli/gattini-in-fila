@@ -124,7 +124,7 @@ export class Session {
     const raw = env.load(store)
     if (raw) try {
       const o = JSON.parse(raw)
-      this.room = o.room
+      if (o.room) this.room = { wins: {}, names: {}, daily: '', ...o.room }
       this.me = { ...this.me, ...o.me, name, fur, calm, react: null }
       this.used = o.used; this.powers = o.powers; this.offset = o.offset ?? 0; this.seq = o.seq ?? 0
       // Da soli il tempo si ferma quando il gioco è chiuso.
@@ -465,6 +465,7 @@ export class Session {
     const t = this.env.now()
     if (this.room?.mode === 'solo') {
       if (this.lastTick) this.pause(t - this.lastTick)
+      if (this.room.startAt > t) this.room = { ...this.room, startAt: t }   // orologio spostato indietro
       this.lastTick = t
       if (t - this.savedAt > 2000) this.unsaved = true
     }
@@ -516,7 +517,7 @@ export class Session {
     const lastEnd = Math.max(...rows.map(x => x.s?.done || x.s?.out || 0))
     // Chi è scollegato ha 15 secondi per tornare, poi non si aspetta più.
     const here = rows.filter(x => x.on)
-    const gone = here.length > 0 && here.every(end) && (!winners.length || now > lastEnd + 15000)
+    const gone = here.length > 0 && here.every(end) && now > lastEnd + 15000
     if (!rows.every(end) && !gone && !(winners.length && now > this.deadline) && !force) return null
     if (now < lastEnd + 800 && !force) return null
     const pts: Record<string, number> = {}

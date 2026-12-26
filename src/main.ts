@@ -136,7 +136,7 @@ function homeHtml() {
   <div class="stack">${lead ? `<button class="btn main" data-a="join">${guest ? 'Entra nella stanza' : 'Torna nella vostra stanza'}</button>` : ''}<button class="btn ${lead ? '' : 'main'}" data-a="create">${lead ? 'Crea un\'altra stanza' : 'Crea una stanza'}</button><button class="btn" data-a="daily">Sfida del giorno${done ? `, fatta in ${clock(done)}` : ''}</button><button class="btn" data-a="solo">Gioca da solo, livello ${Number(store.get('level') ?? 1)}</button></div>
   <h2>Regole</h2>${rules}`
 }
-const lobbyHtml = `<div class="top"><button class="round" data-a="leave" aria-label="Esci dalla stanza">${icons.back}</button><span id="net"></span></div>
+const lobbyHtml = `<div class="top"><button class="round" data-a="leave" aria-label="Esci dalla stanza">${icons.back}</button><button id="net" data-a="net"></button></div>
   <h2>Chi c'è</h2><div class="panel" id="who"></div>
   <div class="stack"><button class="btn" data-a="share">Invita con un link</button></div>
   <h2>A cosa giochiamo</h2><div class="modes" role="radiogroup" id="modes"></div>
@@ -157,7 +157,7 @@ function draw() {
   if (want !== screen) {
     screen = want; flash.until = 0; $('toast')!.className = ''; tip = null; aim = -1; stroke.on = false; tap.c = -1; peek = false; tool = 'x'
     app.className = (r?.mode === 'solo' ? 'solo ' : '') + (want.startsWith('play') ? 'play' : '')
-    app.innerHTML = want === 'home' ? homeHtml() : want === 'wait' ? `<div class="top"><button class="round" data-a="leave" aria-label="Esci">${icons.back}</button><span id="net"></span></div><div class="hero"><span>${cat(profile.fur)}</span></div><h1>Cerco la stanza</h1><p id="waitmsg"></p>` : want === 'lobby' ? lobbyHtml : want === 'final' ? '<div id="final"></div>' : playHtml
+    app.innerHTML = want === 'home' ? homeHtml() : want === 'wait' ? `<div class="top"><button class="round" data-a="leave" aria-label="Esci">${icons.back}</button><button id="net" data-a="net"></button></div><div class="hero"><span>${cat(profile.fur)}</span></div><h1>Cerco la stanza</h1><p id="waitmsg"></p>` : want === 'lobby' ? lobbyHtml : want === 'final' ? '<div id="final"></div>' : playHtml
     if (want.startsWith('play')) buildBoard()
     scrollTo(0, 0)
   }
@@ -218,7 +218,8 @@ function buildBoard() {
       const { cleared } = tap
       tap.c = -1; stroke.on = false
       // Due tocchi svelti su una X vogliono dire "toglila", non "qui c'è un gatto".
-      if (!cleared) place(c)
+      if (!cleared || (tip?.kind === 'cat' && tip.cells.includes(c))) place(c)
+      else toast('X tolta. Per il gatto, altri due tocchi')
       return
     }
     if (tap.c === c && gap < 1100 && x && !tap.cleared) toast('Per mettere il gatto: due tocchi più veloci, oppure il pulsante X qui sotto')
@@ -380,7 +381,7 @@ function drawFinal() {
     ${rank.length > 3 ? `<div class="panel">${board(s, null)}</div>` : ''}
     ${r.stake && winners.length < rank.length ? `<h2>${losers.map(x => nm(x[0])).join(' e ')}, ${losers.length > 1 ? 'vi' : 'ti'} tocca:</h2><p class="stake panel">${esc(r.stake)}</p>` : ''}`
   }
-  put('final', `${html}<div class="stack">${lead ? '<button class="btn main" data-a="lobby">Rivincita</button>' : `<p>Per la rivincita aspetta ${nm(s.leader)}.</p>`}<button class="btn" data-a="leave">Esci</button></div>`)
+  put('final', `${html}<div class="stack">${lead ? '<button class="btn main" data-a="lobby">Rivincita</button>' : s.leader === pid ? '<p>Chi ha creato la stanza è uscito: tra pochi secondi puoi far partire tu la rivincita.</p>' : `<p>Per la rivincita aspetta ${nm(s.leader)}.</p>`}<button class="btn" data-a="leave">Esci</button></div>`)
 }
 
 // ---------- Comandi ----------
@@ -403,6 +404,7 @@ app.addEventListener('click', e => {
     case 'close': if (confirm('Chiudere il round per tutti? Contano i punti fatti fin qui.')) { helpOpen = false; s.closeRound() } break
     case 'solo': if (needName()) solo(); break
     case 'leave': if (!s?.room || s.room.phase !== 'play' || s.room.mode === 'solo' || confirm('Esci dalla partita? Puoi rientrare dallo stesso link.')) leave(); break
+    case 'net': alert(net ? `Servizi di collegamento (ne basta uno, lo stesso per tutti):\n\n${net.report().join('\n')}` : 'Collegamento in corso'); break
     case 'share': share(); break
     case 'easy': s.configure({ easy: { ...s.room!.easy, [v]: !s.room!.easy[v] } }); break
     case 'mode': s.configure({ mode: v as Mode }); break
@@ -422,7 +424,7 @@ app.addEventListener('click', e => {
     case 'cat': tip = null; s.useCat(); break
     case 'undo': s.undo(); break
     case 'react': s.react(v); break
-    case 'aim': aim = aim === +v ? -1 : +v; draw(); break
+    case 'aim': flash.until = 0; aim = aim === +v ? -1 : +v; draw(); break
     case 'hit': if (aim >= 0 && s.targets().includes(v)) { const i = aim; aim = -1; if (s.cast(i, v)) toast(`Dispetto a ${s.snapOf(v)?.name}!`) } break
   }
 })
@@ -439,14 +441,14 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && helpOpen) 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) S?.flush()
   if (!document.hidden && net) { net.wake(); S?.hello() } })
-window.addEventListener('hashchange', () => { if (linkSecret() !== secret) { if (net) net.close(); net = null; S = null; draw() } })
+window.addEventListener('hashchange', () => { if (linkSecret() !== secret) { if (net) net.close(); net = null; S = null; screen = ''; draw() } })
 setInterval(() => {
   if (!S) return
   S.tick()
   keepAwake(S.room?.phase === 'play')
   if (S.room?.daily && S.room.last?.ok && !store.get('daily.' + S.room.daily)) store.set('daily.' + S.room.daily, String(S.me.done - S.room.startAt))
   else if (S.room?.mode === 'solo' && !S.room.daily && S.room.phase === 'result' && S.room.last?.ok) store.set('level', String(Math.max(Number(store.get('level') ?? 1), S.room.round + 1)))
-  if (screen !== 'final') draw()
+  draw()
 }, 250)
 // Chi ricarica la pagina a metà partita rientra subito.
 if (linkSecret() && profile.name && store.get('room.' + linkSecret())) enter(linkSecret(), false)

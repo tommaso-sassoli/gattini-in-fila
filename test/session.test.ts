@@ -335,6 +335,22 @@ test('chi ha finito può ancora fare i dispetti rimasti', () => {
   const { w, ps: [a, b] } = room(['a', 'b'], 'dispetti')
   finish(a); assert.ok(a.powers.length > 0); assert.ok(a.cast(0, 'b')); w.run(1000); assert.equal(b.curses().length, 1)
 })
+test('telefono bloccato mentre gli altri finiscono i pesciolini: ha 15 secondi per tornare', () => {
+  const { w, ps: [a, b] } = room(['a', 'b'])
+  b.bye(); w.off.add('b'); w.run(1000)
+  for (const x of wrongs(a).slice(0, 3)) a.placeCat(x)
+  w.run(10000); assert.equal(a.room!.phase, 'play'); w.run(7000); assert.equal(a.room!.phase, 'result')
+})
+test('salvataggio di una versione precedente: la stanza si riapre', () => {
+  const { w, ps: [a] } = room(['a', 'b'])
+  w.run(1000)
+  const o = JSON.parse(w.disk.get('ax')!); delete o.room.names; delete o.room.wins; delete o.peers; delete o.offset; w.disk.set('ax', JSON.stringify(o))
+  const a2 = w.add('a'); assert.equal(a2.who('b').name, '…'); assert.ok(a2.room); a2.hello(); w.run(3000); assert.equal(a2.who('b').name, 'b'); assert.equal(a.pid, 'a')
+})
+test('da soli: orologio spostato indietro non blocca il gioco', () => {
+  const w = new World(), s = w.add('s'); s.create('solo'); s.startSolo(1); w.run(1000)
+  w.t -= 600_000; w.run(500); assert.ok(s.canPlay)
+})
 test('scadenza: 90 secondi dal primo che finisce', () => {
   const { w, ps: [a, b, c] } = room(['a', 'b', 'c'])
   finish(b); w.run(60000); finish(c); w.run(25000); assert.equal(a.room!.phase, 'play'); assert.ok(a.canPlay)
