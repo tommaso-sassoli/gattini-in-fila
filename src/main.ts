@@ -20,7 +20,10 @@ const store = {
   set: (k: string, v: string) => { try { localStorage.setItem('gattini.' + k, v) } catch { /* spazio pieno o navigazione privata */ } },
 }
 let toastTimer = 0
+let flash = { s: '', until: 0 }
+/** In partita il messaggio va nella riga sotto la griglia, dove non copre niente. */
 function toast(s: string) {
+  if (S && screen.startsWith('play') && !document.querySelector('.sheet')) { flash = { s, until: Date.now() + 2800 }; draw(); return }
   const t = $('toast')!
   t.textContent = s; t.className = 'on'
   clearTimeout(toastTimer); toastTimer = window.setTimeout(() => { t.className = '' }, 2600)
@@ -152,7 +155,7 @@ function draw() {
   const r = S?.room
   const want = !S ? 'home' : !r ? 'wait' : r.phase === 'lobby' || (r.phase === 'final' && r.mode === 'solo') ? 'lobby' : r.phase === 'final' ? 'final' : 'play:' + S.key
   if (want !== screen) {
-    screen = want; tip = null; aim = -1; stroke.on = false; tap.c = -1; peek = false; tool = 'x'
+    screen = want; flash.until = 0; $('toast')!.className = ''; tip = null; aim = -1; stroke.on = false; tap.c = -1; peek = false; tool = 'x'
     app.className = (r?.mode === 'solo' ? 'solo ' : '') + (want.startsWith('play') ? 'play' : '')
     app.innerHTML = want === 'home' ? homeHtml() : want === 'wait' ? `<div class="top"><button class="round" data-a="leave" aria-label="Esci">${icons.back}</button><span id="net"></span></div><div class="hero"><span>${cat(profile.fur)}</span></div><h1>Cerco la stanza</h1><p id="waitmsg"></p>` : want === 'lobby' ? lobbyHtml : want === 'final' ? '<div id="final"></div>' : playHtml
     if (want.startsWith('play')) buildBoard()
@@ -255,12 +258,14 @@ const progress = (s: Session, id: string, x: Snap | undefined) => {
 function drawPlay() {
   const s = S!, r = s.room!, g = s.grid, now = s.now()
   if (seen.key !== s.key) seen = { key: s.key, errs: s.errors, powers: s.powers.length }
-  if (r.mode === 'coop' && s.errors > seen.errs) {
+  // Prima si aggiorna, poi si avvisa: il messaggio ridisegna la schermata.
+  const was = seen
+  seen = { key: s.key, errs: s.errors, powers: s.powers.length }
+  if (r.mode === 'coop' && s.errors > was.errs) {
     const last = r.roster.flatMap(id => (s.live(id)?.errs ?? []).map(e => ({ id, t: e.t }))).sort((a, b) => b.t - a.t)[0]
     if (last.id !== pid) toast(`${s.who(last.id).name} ha sbagliato: un pesciolino in meno`)
   }
-  if (s.powers.length > seen.powers) toast('Hai un dispetto! Toccalo, poi scegli a chi farlo')
-  seen.errs = s.errors; seen.powers = s.powers.length
+  if (s.powers.length > was.powers) toast('Hai un dispetto! Toccalo, poi scegli a chi farlo')
   const cats = s.cats(), xs = s.crosses(), over = r.phase === 'result', solved = over || s.me.done > 0
   const endT = s.me.done || s.me.out || now
   put('round', `${r.daily ? 'Sfida' : r.mode === 'solo' ? 'Livello' : 'Round'}<b>${r.daily ? r.daily.slice(8) + '/' + r.daily.slice(5, 7) : r.round}${r.mode === 'solo' ? '' : '/' + r.rounds}</b>`)
@@ -310,7 +315,8 @@ function drawPlay() {
 
   let note = ''
   const from = curses[0] && s.snapOf(curses[0].from)?.name
-  if (tip) note = `${tip.text} <b>${tip.kind === 'cat' ? 'Metti il gatto' : 'Metti la X'} dove vedi il bordo rosa.</b>`
+  if (flash.until > Date.now()) note = `<b>${esc(flash.s)}</b>`
+  else if (tip) note = `${tip.text} <b>${tip.kind === 'cat' ? 'Metti il gatto' : 'Metti la X'} dove vedi il bordo rosa.</b>`
   else if (aim >= 0) note = s.targets().length ? 'Tocca chi vuoi colpire, qui sopra.' : 'Al momento non c\'è nessuno da colpire.'
   else if (from) note = `${esc(from)} ${{ nebbia: 'ti ha mandato la nebbia', gatto: 'ti ha mandato il suo gatto a passeggio', sbiadito: 'ti ha scolorito la griglia' }[curses[0].p]}. Passa tra poco!`
   else if (s.deadline && !s.me.done && !s.me.out && !over) note = `Qualcuno ha finito: ti restano ${clock(s.deadline - now)}`
@@ -370,7 +376,7 @@ function drawFinal() {
   else {
     const show = rank.slice(0, 3), order = show.length === 3 ? [show[1], show[0], show[2]] : show
     html = `<h1>${winners.length > 1 ? `Parità tra ${winners.map(x => nm(x[0])).join(' e ')}` : winners[0][0] === pid ? 'Hai vinto tu!' : `Ha vinto ${nm(winners[0][0])}`}</h1>
-    <div class="podium">${order.map(([id, v]) => `<div><div class="av">${cat(s.who(id).fur, pos(v) === 1 ? 'felice' : 'ok')}</div><div class="nm">${nm(id)}</div><div class="step" style="height:${[120, 84, 56][pos(v) - 1]}px">${v}<small>${v === 1 ? 'punto' : 'punti'}</small></div></div>`).join('')}</div>
+    <div class="podium">${order.map(([id, v]) => `<div><div class="av">${cat(s.who(id).fur, pos(v) === 1 ? 'felice' : 'ok')}</div><div class="nm">${nm(id)}</div><div class="step" style="height:${[120, 90, 68][pos(v) - 1]}px">${v}<small>${v === 1 ? 'punto' : 'punti'}</small></div></div>`).join('')}</div>
     ${rank.length > 3 ? `<div class="panel">${board(s, null)}</div>` : ''}
     ${r.stake && winners.length < rank.length ? `<h2>${losers.map(x => nm(x[0])).join(' e ')}, ${losers.length > 1 ? 'vi' : 'ti'} tocca:</h2><p class="stake panel">${esc(r.stake)}</p>` : ''}`
   }
