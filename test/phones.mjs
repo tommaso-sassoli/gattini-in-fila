@@ -39,6 +39,12 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const srv = await serve(), browser = await chromium.launch()
   const shot = (p, n) => p.screenshot({ path: `${dir}/${n}.png` })
   const t0 = Date.now(), log = (...a) => console.log(((Date.now() - t0) / 1000).toFixed(1) + 's', ...a)
+  // Una stanza per modo di gioco, tutte insieme sullo stesso broker.
+  const errs = (await Promise.all(['gara', 'conquista', 'dispetti', 'coop'].map(match))).flat()
+  log('errori nella pagina:', errs.length, errs.slice(0, 3))
+  await browser.close(); srv.close(); process.exit(errs.length ? 1 : 0)
+
+ async function match(mode) {
   const A = await phone(browser, srv, 'Tommi', 0)
   await shot(A, '1-home')
   await A.click('[data-a=create]'); await A.waitForSelector('.net.on')
@@ -47,9 +53,8 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   await shot(B, '2-invito')
   for (const p of [B, C]) await p.click('[data-a=join]')
   await A.waitForFunction(() => document.querySelectorAll('#who .who').length === 3)
-  log('in stanza in tre')
   await A.fill('#stake', 'lava i piatti'); await A.locator('#stake').blur()
-  for (const mode of ['gara', 'conquista', 'dispetti', 'coop']) {
+  {
     await A.click(`[data-v=${mode}]`); await A.click('[data-a=rounds][data-v="1"]')
     if (mode === 'gara') { await A.waitForTimeout(3200); await A.screenshot({ path: `${dir}/3-stanza.png`, fullPage: true }); await C.screenshot({ path: `${dir}/3-stanza-ospite.png`, fullPage: true }) }
     await A.waitForFunction(() => !document.querySelector('[data-a=start]').disabled)
@@ -63,7 +68,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
       await place(B, sol[0])
       if (mode === 'dispetti') {
         await A.click('[data-a=aim]'); await shot(A, 'dispetti-mira'); await A.locator('.rival.aim', { hasText: 'Mamma' }).click()
-        await C.waitForFunction(() => /Dispetto di Tommi/.test(document.querySelector('#note').textContent)); await shot(C, 'dispetti-colpita')
+        await C.waitForFunction(() => /Tommi ti ha/.test(document.querySelector('#note').textContent)); await shot(C, 'dispetti-colpita')
       }
       await A.click('[data-a=react] >> nth=0'); await A.click('[data-a=mouse]'); await A.click('[data-a=bulb]'); await A.waitForTimeout(400)
       await shot(A, mode + '-gioco'); await C.waitForTimeout(500); await shot(C, mode + '-piccolo')
@@ -86,7 +91,6 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     log(mode, '|', (await A.textContent('#final')).replace(/\s+/g, ' ').slice(0, 90))
     await A.click('[data-a=lobby]'); await B.waitForSelector('#who')
   }
-  const errs = [A, B, C].flatMap(p => p.errors)
-  log('errori nella pagina:', errs.length, errs.slice(0, 3))
-  await browser.close(); srv.close(); process.exit(errs.length ? 1 : 0)
+  return [A, B, C].flatMap(p => p.errors)
+ }
 }

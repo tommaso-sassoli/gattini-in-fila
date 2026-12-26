@@ -15,6 +15,7 @@ export const SIZES: Record<Diff, number[]> = {
 export const POWER_MS: Record<Power, number> = { nebbia: 9000, gatto: 9000, sbiadito: 8000 }
 export const BLOCK_MS = 5000
 export const LAST_CALL_MS = 90000
+const STALE_MS = 3 * 3600_000
 const ONLINE_MS = 13000
 const COUNTDOWN_MS = 4000
 
@@ -38,6 +39,9 @@ export interface Room {
   roster: string[]; delay: Record<string, number>; easy: Record<string, boolean>
   handicap: boolean; stake: string
   scores: Record<string, number>; passed: number; last: Result | null
+  wins: Record<string, number>                  // partite vinte da sempre in questa stanza
+  names: Record<string, [string, number]>       // nome e gatto, anche di chi ora non c'è
+  daily: string                                 // data della sfida del giorno, o ''
 }
 export interface Used { bulb: number; mouse: number; cat: number }
 export type Msg =
@@ -54,6 +58,38 @@ export interface Env {
   random(): number
   load(key: string): string | null
   save(key: string, v: string): void
+}
+
+const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x)
+const num = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
+const nums = (x: unknown) => isObj(x) && Object.values(x).every(num)
+/** Una scheda arrivata dalla rete, ripulita; null se non è leggibile. */
+export function readSnap(x: unknown): Snap | null {
+  if (!isObj(x) || typeof x.name !== 'string' || typeof x.key !== 'string' || !isObj(x.marks)) return null
+  const okMove = (m: unknown) => isObj(m) && Number.isInteger(m.c) && num(m.t)
+  if (!Array.isArray(x.cats) || !x.cats.every(okMove) || !Array.isArray(x.errs) || !x.errs.every(okMove)) return null
+  if (!Object.values(x.marks).every(m => Array.isArray(m) && num(m[0]) && num(m[1]))) return null
+  if (!Array.isArray(x.casts) || !x.casts.every(c => isObj(c) && typeof c.id === 'string' && typeof c.to === 'string' && num(c.t) && String(c.p) in POWER_MS)) return null
+  const re = x.react
+  return {
+    name: x.name.slice(0, 14), fur: num(x.fur) ? x.fur : 0, calm: x.calm === true, key: x.key,
+    cats: x.cats, errs: x.errs, marks: x.marks as Snap['marks'], casts: x.casts,
+    done: num(x.done) ? x.done : 0, out: num(x.out) ? x.out : 0,
+    react: isObj(re) && typeof re.e === 'string' && num(re.t) ? { e: re.e, t: re.t } : null,
+  }
+}
+export function readRoom(x: unknown): Room | null {
+  if (!isObj(x) || !num(x.v) || !num(x.round) || !num(x.rounds) || !num(x.n) || !num(x.startAt) || !num(x.passed)) return null
+  if (![x.by, x.host, x.gid, x.grid, x.stake].every(s => typeof s === 'string')) return null
+  if (!['lobby', 'play', 'result', 'final'].includes(x.phase as string) || !['gara', 'conquista', 'dispetti', 'coop'].includes(x.mode as string) || !((x.diff as string) in SIZES)) return null
+  if (!Array.isArray(x.roster) || !x.roster.every(s => typeof s === 'string') || !nums(x.delay) || !nums(x.scores) || !isObj(x.easy)) return null
+  const n = x.n
+  if (x.phase !== 'lobby') {
+    if (n < 6 || n > 10 || !new RegExp(`^[0-${n - 1}]{${n * n}}\\.[0-9]{${n}}$`).test(x.grid as string) || !solve(decodeGrid(n, x.grid as string), 1).length) return null
+  }
+  if (x.phase === 'result' && !isObj(x.last)) return null
+  const names = isObj(x.names) ? Object.fromEntries(Object.entries(x.names).filter(([, v]) => Array.isArray(v) && typeof v[0] === 'string' && num(v[1]))) : {}
+  return { ...(x as unknown as Room), wins: nums(x.wins) ? x.wins as Record<string, number> : {}, names: names as Room['names'], daily: '' }
 }
 
 const uid = (rnd: () => number) => Math.floor(rnd() * 2 ** 48).toString(36)
@@ -78,6 +114,8 @@ export class Session {
   private dirty = false
   private awake: number       // da quando siamo collegati senza interruzioni
   private lastTick = 0
+  private unsaved = false
+  private savedAt = 0
   private cache = { s: '', grid: null as Grid | null, sol: [] as number[] }
 
   constructor(readonly pid: string, name: string, fur: number, calm: boolean, readonly env: Env, readonly store: string) {
@@ -88,7 +126,10 @@ export class Session {
       const o = JSON.parse(raw)
       this.room = o.room
       this.me = { ...this.me, ...o.me, name, fur, calm, react: null }
-      this.used = o.used; this.powers = o.powers
+      this.used = o.used; this.powers = o.powers; this.offset = o.offset ?? 0; this.seq = o.seq ?? 0
+      // Da soli il tempo si ferma quando il gioco è chiuso.
+      if (this.room?.mode === 'solo' && o.at) this.pause(env.now() - o.at)
+      for (const [id, x] of Object.entries(o.peers ?? {})) { const snap = readSnap(x); if (snap) this.peers.set(id, { snap, seen: -Infinity }) }
     } catch { /* salvataggio illeggibile: si riparte da zero */ }
   }
 
@@ -102,7 +143,7 @@ export class Session {
   }
   hello() { this.emit({ k: 'hello' }); this.publish(true); this.bestRtt = Infinity; this.ping() }
   bye() { this.emit({ k: 'bye' }) }
-  private ping() { this.lastPing = this.env.now(); if (this.room?.host !== this.pid) this.emit({ k: 'ping', t: this.env.now() }) }
+  private ping() { this.lastPing = this.env.now(); if (!this.leading) this.emit({ k: 'ping', t: this.env.now() }) }
 
   private sendRoom() { this.lastRoom = this.env.now(); this.emit({ k: 'room', room: this.room! }) }
 
@@ -112,14 +153,21 @@ export class Session {
     this.lastSent = this.env.now()
     this.emit({ k: 'snap', snap: this.me })
   }
+  /** Si salvano anche le schede degli altri: chi ricarica ritrova i punti di chi intanto è uscito. */
+  private persist() {
+    this.unsaved = false
+    const peers = Object.fromEntries([...this.peers].map(([id, p]) => [id, p.snap]))
+    this.env.save(this.store, JSON.stringify({ room: this.room, me: this.me, used: this.used, powers: this.powers, offset: this.offset, seq: this.seq, peers, at: this.env.now() }))
+    this.savedAt = this.env.now()
+  }
   private changed() {
-    this.env.save(this.store, JSON.stringify({ room: this.room, me: this.me, used: this.used, powers: this.powers }))
+    this.persist()
     this.publish()
     this.onChange()
   }
 
   receive(e: Envelope) {
-    if (e.id === this.pid) return
+    if (!e || typeof e.id !== 'string' || !num(e.s) || !isObj(e.m) || e.id === this.pid) return
     const m = e.m
     // I messaggi arrivano da due broker: i doppioni e quelli superati si scartano.
     const kind = e.id + m.k
@@ -127,16 +175,16 @@ export class Session {
     this.lastSeq.set(kind, e.s)
     const peer = this.peers.get(e.id)
     if (peer) peer.seen = this.env.now()
-    if (m.k === 'snap') this.peers.set(e.id, { snap: m.snap, seen: this.env.now() })
-    else if (m.k === 'room') this.adopt(m.room)
+    if (m.k === 'snap') { const snap = readSnap(m.snap); if (snap) { this.peers.set(e.id, { snap, seen: this.env.now() }); this.unsaved = true } }
+    else if (m.k === 'room') { const room = readRoom(m.room); if (room) this.adopt(room) }
     else if (m.k === 'hello') {
       this.publish(true)
       if (this.room) this.sendRoom()
     } else if (m.k === 'bye') { if (peer) peer.seen = -Infinity }
-    else if (m.k === 'ping') { if (this.room?.host === this.pid) this.emit({ k: 'pong', to: e.id, t: m.t, h: this.env.now() }) }
-    else if (m.k === 'pong' && m.to === this.pid) {
+    else if (m.k === 'ping') { if (this.leading) this.emit({ k: 'pong', to: e.id, t: m.t, h: this.now() }) }
+    else if (m.k === 'pong' && m.to === this.pid && num(m.t) && num(m.h)) {
       const rtt = this.env.now() - m.t
-      if (rtt < this.bestRtt) { this.bestRtt = rtt; this.offset = m.h - (m.t + this.env.now()) / 2 }
+      if (rtt < this.bestRtt) { this.bestRtt = rtt; this.offset = m.h - (m.t + this.env.now()) / 2; this.unsaved = true }
     }
     this.onChange()
   }
@@ -164,13 +212,21 @@ export class Session {
   }
 
   // ---------- Stanza ----------
-  get key() { return this.room ? `${this.room.gid}:${this.room.round}` : '' }
+  get key() { 
+    const r = this.room
+    if (!r) return ''
+    // Anche la griglia fa parte della chiave: due telefoni separati potrebbero aver avviato round diversi.
+    let h = 0
+    for (let i = 0; i < r.grid.length; i++) h = (Math.imul(h, 31) + r.grid.charCodeAt(i)) >>> 0
+    return `${r.gid}:${r.round}:${h.toString(36)}`
+  }
 
   create(mode: Mode) {
     this.awake = -Infinity
     this.room = {
       v: 1, by: this.pid, host: this.pid, phase: 'lobby', gid: '', mode, diff: 'giusta', rounds: 5, round: 0,
       n: 6, grid: '', startAt: 0, roster: [], delay: {}, easy: {}, handicap: true, stake: '', scores: {}, passed: 0, last: null,
+      wins: {}, names: {}, daily: '',
     }
     this.changed()
   }
@@ -187,13 +243,18 @@ export class Session {
   }
   private get settled() { return this.env.now() - this.awake > (this.room!.host === this.pid ? 2500 : ONLINE_MS + 2000) }
   snapOf(id: string): Snap | undefined { return id === this.pid ? this.me : this.peers.get(id)?.snap }
+  /** Nome e gatto, anche di chi non è collegato. */
+  who(id: string): { name: string; fur: number } {
+    const s = this.snapOf(id), old = this.room?.names[id]
+    return s ?? { name: old?.[0] ?? '…', fur: old?.[1] ?? 0 }
+  }
   /** Scheda di un giocatore solo se riguarda il round in corso. */
   live(id: string): Snap | undefined { const s = this.snapOf(id); return s?.key === this.key ? s : undefined }
   get playing() { return !!this.room && this.room.roster.includes(this.pid) }
   get shared() { return this.room?.mode === 'coop' || this.room?.mode === 'conquista' }
 
   startMatch() {
-    if (!this.leading) return
+    if (!this.leading || !this.env.connected()) return
     const scores: Record<string, number> = {}
     for (const id of this.online) scores[id] = 0
     this.setRoom({ gid: uid(this.env.random), scores, passed: 0, last: null, ...this.newRound(1, scores) })
@@ -208,15 +269,39 @@ export class Session {
     const min = Math.min(...Object.values(all))
     const step = r.mode === 'conquista' ? 1000 : 3000
     const delay = Object.fromEntries(roster.map(id => [id, r.handicap && r.mode !== 'coop' && r.mode !== 'solo' ? Math.min(12000, (all[id] - min) * step) : 0]))
-    return { phase: 'play', round, n, grid: encodeGrid(g), roster, delay, scores: { ...scores, ...all }, startAt: this.now() + (r.mode === 'solo' ? 0 : COUNTDOWN_MS) }
+    const names = { ...r.names }
+    for (const id of roster) { const p = this.snapOf(id); if (p) names[id] = [p.name, p.fur] }
+    return { phase: 'play', round, n, names, grid: encodeGrid(g), roster, delay, scores: { ...scores, ...all }, startAt: this.now() + (r.mode === 'solo' ? 0 : COUNTDOWN_MS) }
   }
-  startSolo(level: number) { this.setRoom({ gid: uid(this.env.random), last: null, ...this.newRound(level, {}) }) }
+  /** Stessa griglia per tutti in quella data, senza bisogno di essere collegati. */
+  startDaily(date: string) {
+    let h = 7
+    for (const ch of date) h = Math.imul(h, 31) + ch.charCodeAt(0) | 0
+    const g = generate(8, mulberry32(h), 3, 4)
+    this.setRoom({ gid: date, daily: date, last: null, phase: 'play', round: 1, n: 8, grid: encodeGrid(g), roster: [this.pid], delay: {}, startAt: this.now() })
+  }
+  startSolo(level: number) { this.setRoom({ daily: '', gid: uid(this.env.random), last: null, ...this.newRound(level, {}) }) }
   retrySolo() { this.setRoom({ gid: uid(this.env.random), phase: 'play', last: null, startAt: this.now() }) }
   next() {
     const r = this.room
-    if (!r || !this.leading || r.phase !== 'result') return
-    if (r.round >= r.rounds || (r.mode === 'coop' && !r.last!.ok)) this.setRoom({ phase: 'final' })
+    if (!r || !this.leading || !this.env.connected() || r.phase !== 'result') return
+    if (r.round >= r.rounds || (r.mode === 'coop' && !r.last!.ok)) {
+      const wins = { ...r.wins }, top = Math.max(...Object.values(r.scores))
+      const first = Object.keys(r.scores).filter(id => r.scores[id] === top)
+      if (r.mode !== 'coop' && top > 0 && first.length === 1) wins[first[0]] = (wins[first[0]] ?? 0) + 1
+      this.setRoom({ phase: 'final', wins })
+    }
     else this.setRoom({ ...this.newRound(r.round + 1, r.scores), last: null })
+  }
+  /** Chi conduce può chiudere un round rimasto fermo: contano i risultati fin lì. */
+  closeRound() {
+    const r = this.room
+    if (r && this.leading && r.phase === 'play' && r.mode !== 'solo') this.finish(this.judge(true)!)
+  }
+  private finish(res: Result) {
+    const r = this.room!, scores = { ...r.scores }
+    for (const [id, p] of Object.entries(res.pts)) scores[id] = (scores[id] ?? 0) + p
+    this.setRoom({ phase: 'result', last: res, scores, passed: r.passed + (res.ok ? 1 : 0) })
   }
   toLobby() { if (this.leading) this.setRoom({ phase: 'lobby' }) }
 
@@ -238,7 +323,7 @@ export class Session {
     if (!this.shared) { for (const x of this.me.cats) out.set(x.c, this.pid); return out }
     const best = new Map<number, number>()
     for (const id of this.room!.roster.slice().sort()) for (const x of this.live(id)?.cats ?? [])
-      if (x.t < (best.get(x.c) ?? Infinity)) { best.set(x.c, x.t); out.set(x.c, id) }
+      if (this.solution.includes(x.c) && x.t < (best.get(x.c) ?? Infinity)) { best.set(x.c, x.t); out.set(x.c, id) }
     return out
   }
   crosses(): Set<number> {
@@ -274,6 +359,8 @@ export class Session {
   }
 
   // ---------- Mosse ----------
+  /** Apre un tratto: tutto ciò che segue con stroke=true si annulla in un colpo solo. */
+  beginStroke() { this.undoStack.push({ cells: [] }) }
   setMarks(cells: number[], v: 0 | 1, stroke = false) {
     if (!this.canPlay) return
     const cats = this.cats(), x = this.crosses()
@@ -286,23 +373,32 @@ export class Session {
   }
   undo() {
     if (!this.canPlay) return
-    const u = this.undoStack.pop()
-    if (!u) return
     const cats = this.cats()
-    for (const [c, v] of u.cells.reverse()) if (!cats.has(c)) this.me.marks[c] = [v, this.now()]
-    this.changed()
+    // Insieme: non si annulla ciò che nel frattempo ha cambiato un altro.
+    const others = this.room!.mode === 'coop' ? this.room!.roster.filter(id => id !== this.pid) : []
+    const newer = (c: number) => others.some(id => (this.live(id)?.marks[c]?.[1] ?? -1) > (this.me.marks[c]?.[1] ?? -1))
+    // I tratti che non cambierebbero più nulla si saltano, così ogni tocco su Annulla si vede.
+    for (let u = this.undoStack.pop(); u; u = this.undoStack.pop()) {
+      const x = this.crosses()
+      const todo = u.cells.reverse().filter(([c, v]) => !cats.has(c) && !newer(c) && x.has(c) !== !!v)
+      if (!todo.length) continue
+      for (const [c, v] of todo) this.me.marks[c] = [v, this.now()]
+      this.changed()
+      return
+    }
   }
-  placeCat(c: number, helped = false): 'ok' | 'no' | null {
+  placeCat(c: number, helped = false): 'ok' | 'no' | 'gia' | null {
     if (!this.canPlay || this.cats().has(c)) return null
     const r = this.room!, t = this.now()
     if (!this.solution.includes(c)) {
-      if (this.me.errs.some(e => e.c === c) && r.mode !== 'conquista') return null
+      if (this.me.errs.some(e => e.c === c) && r.mode !== 'conquista') return 'gia'
       this.me.errs.push({ c, t })
       this.me.marks[c] = [1, t]
       if (r.mode !== 'conquista' && r.mode !== 'coop' && this.lives === 0) this.me.out = t
       this.changed()
       return 'no'
     }
+    this.me.marks[c] = [0, t]   // niente X nascosta sotto il gatto
     this.me.cats.push(helped ? { c, t, h: 1 } : { c, t })
     if (r.mode === 'dispetti' && !helped && this.me.cats.filter(x => !x.h).length % 2 === 0 && this.powers.length < 3)
       this.powers.push((['nebbia', 'gatto', 'sbiadito'] as Power[])[Math.floor(this.env.random() * 3)])
@@ -361,14 +457,21 @@ export class Session {
   }
 
   // ---------- Fine round ----------
+  private pause(ms: number) { if (ms > 3000 && this.room?.phase === 'play' && !this.me.done && !this.me.out) this.room = { ...this.room, startAt: this.room.startAt + ms } }
   tick() {
     const t = this.env.now()
+    if (this.room?.mode === 'solo') {
+      if (this.lastTick) this.pause(t - this.lastTick)
+      this.lastTick = t
+      if (t - this.savedAt > 2000) this.unsaved = true
+    }
     if (this.room?.mode !== 'solo') {
       const slept = this.lastTick > 0 && t - this.lastTick > 5000
       if (slept || !this.env.connected()) this.awake = t
       this.lastTick = t
       if (slept) this.hello()
     }
+    if (this.unsaved) this.persist()
     if (this.dirty) this.publish()
     if (t - this.lastSent > 4000) this.publish(true)
     if (this.leading && this.settled && t - this.lastRoom > 4000) this.sendRoom()
@@ -376,14 +479,20 @@ export class Session {
     const r = this.room
     if (r && this.leading && this.settled && r.phase === 'play' && this.now() > r.startAt) {
       const res = this.judge()
-      if (res) {
-        const scores = { ...r.scores }
-        for (const [id, p] of Object.entries(res.pts)) scores[id] = (scores[id] ?? 0) + p
-        this.setRoom({ phase: 'result', last: res, scores, passed: r.passed + (res.ok ? 1 : 0) })
-      }
+      if (res) this.finish(res)
     }
+    // Chi aveva il telefono bloccato alla partenza (o arriva adesso) entra subito, se nessuno ha già finito.
+    if (r && r.mode !== 'solo' && this.leading && this.settled && this.room!.phase === 'play' && !this.deadline) {
+      const late = this.online.filter(id => !r.roster.includes(id) && this.snapOf(id))
+      if (late.length) this.setRoom({
+        roster: [...r.roster, ...late], scores: { ...Object.fromEntries(late.map(id => [id, 0])), ...r.scores },
+        names: { ...r.names, ...Object.fromEntries(late.map(id => [id, [this.who(id).name, this.who(id).fur] as [string, number]])) },
+      })
+    }
+    // Una partita lasciata a metà ieri non deve bloccare la stanza oggi.
+    if (r && r.mode !== 'solo' && this.leading && this.settled && r.phase !== 'lobby' && this.now() - r.startAt > STALE_MS) this.toLobby()
   }
-  private judge(): Result | null {
+  private judge(force = false): Result | null {
     const r = this.room!, now = this.now()
     const rows = r.roster.map(id => ({ id, s: this.live(id), on: this.isOnline(id) }))
     if (r.mode === 'solo') return this.me.done ? { ok: true, pts: {}, order: [this.pid] } : this.me.out ? { ok: false, pts: {}, order: [] } : null
@@ -395,16 +504,16 @@ export class Session {
       if (cats.size === r.n) {
         // Un attimo di attesa: potrebbe arrivare un gatto messo prima da un altro.
         const last = Math.max(...rows.flatMap(x => x.s?.cats.map(c => c.t) ?? []))
-        return now > last + 1200 ? { ok: true, pts: count, order } : null
+        return force || now > last + 1200 ? { ok: true, pts: count, order } : null
       }
-      return r.mode === 'coop' && this.lives === 0 ? { ok: false, pts: {}, order } : null
+      return force || (r.mode === 'coop' && this.lives === 0) ? { ok: r.mode === 'conquista' && cats.size > 0, pts: r.mode === 'coop' ? {} : count, order } : null
     }
     const end = (x: (typeof rows)[0]) => !!(x.s?.done || x.s?.out)
     const winners = rows.filter(x => x.s?.done).sort((a, b) => a.s!.done - b.s!.done || (a.id < b.id ? -1 : 1))
     const over = rows.every(end) || (winners.length ? now > this.deadline : rows.some(x => x.on) && rows.filter(x => x.on).every(end))
-    if (!over) return null
+    if (!over && !force) return null
     const lastEnd = Math.max(...rows.map(x => x.s?.done || x.s?.out || 0))
-    if (now < lastEnd + 800) return null
+    if (now < lastEnd + 800 && !force) return null
     const pts: Record<string, number> = {}
     winners.forEach((w, i) => { pts[w.id] = Math.max(1, r.roster.length - i) })
     return { ok: winners.length > 0, pts, order: winners.map(w => w.id) }

@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Deducer, connected, generate, hint, mulberry32, rate, solve } from '../src/game'
-import { LAST_CALL_MS, Session, type Envelope } from '../src/session'
+import { Deducer, sees, connected, generate, hint, mulberry32, rate, solve } from '../src/game'
+import { LAST_CALL_MS, readRoom, readSnap, type Envelope } from '../src/session'
+import { World, finish, room, wrongs } from './world'
 
 test('griglie: una soluzione, zone unite, risolvibili con la logica e con gli aiuti', () => {
   for (const n of [6, 7, 8, 9, 10]) for (let i = 0; i < 25; i++) {
@@ -27,38 +28,6 @@ test('griglie: una soluzione, zone unite, risolvibili con la logica e con gli ai
   }
 })
 
-/** Rete finta: ritardi, messaggi persi, orologi sballati, due broker (doppioni). */
-class World {
-  t = 1_000_000
-  rnd = mulberry32(5)
-  q: { at: number; to: string; e: string }[] = []
-  s = new Map<string, Session>()
-  off = new Set<string>()
-  disk = new Map<string, string>()
-  constructor(public loss = 0) {}
-  add(id: string, skew = 0) {
-    const s = new Session(id, id, 0, false, {
-      send: (e: Envelope) => {
-        if (this.off.has(id)) return
-        for (const o of this.s.keys()) if (o !== id) for (let k = 0; k < 2; k++)
-          if (this.rnd() >= this.loss) this.q.push({ at: this.t + 30 + this.rnd() * 200, to: o, e: JSON.stringify(e) })
-      },
-      now: () => this.t + skew, connected: () => !this.off.has(id), random: this.rnd,
-      load: k => this.disk.get(id + k) ?? null, save: (k, v) => { this.disk.set(id + k, v) },
-    }, 'x')
-    this.s.set(id, s)
-    return s
-  }
-  run(ms: number) {
-    for (const end = this.t + ms; this.t < end;) {
-      this.t += 50
-      const due = this.q.filter(m => m.at <= this.t)
-      this.q = this.q.filter(m => m.at > this.t)
-      for (const m of due) if (!this.off.has(m.to)) this.s.get(m.to)?.receive(JSON.parse(m.e))
-      if (this.t % 250 === 0) for (const [id, s] of this.s) if (!this.off.has(id)) s.tick()
-    }
-  }
-}
 function trio(mode: 'gara' | 'conquista' | 'dispetti' | 'coop', loss = 0.2) {
   const w = new World(loss)
   const a = w.add('a'), b = w.add('b', 7000), c = w.add('c', -40000)
@@ -69,7 +38,6 @@ function trio(mode: 'gara' | 'conquista' | 'dispetti' | 'coop', loss = 0.2) {
   for (const s of [a, b, c]) { assert.equal(s.room!.phase, 'play'); assert.deepEqual(s.room!.roster, ['a', 'b', 'c']); assert.ok(s.canPlay) }
   return { w, a, b, c }
 }
-const finish = (s: Session) => { for (const c of s.solution) assert.equal(s.placeCat(c), 'ok') }
 
 test('gara: ordine d\'arrivo, punti e vantaggio nel round dopo', () => {
   const { w, a, b, c } = trio('gara')
@@ -141,14 +109,248 @@ test('sparisce chi ha creato la stanza: conduce un altro, poi rientra senza far 
   b.next(); w.run(10000)
   assert.equal(c.room!.round, 2)
   w.off.delete('a'); w.run(9000)
-  assert.equal(a.room!.round, 2); assert.equal(c.room!.round, 2); assert.equal(a.leader, 'a'); assert.ok(!a.playing)
+  assert.equal(a.room!.round, 2); assert.equal(c.room!.round, 2); assert.equal(a.leader, 'a'); assert.ok(a.playing && a.canPlay)
 })
 
-test('chi entra a partita iniziata gioca dal round dopo', () => {
+test('chi entra a partita iniziata gioca subito, ma non se qualcuno ha già finito', () => {
   const { w, a, b, c } = trio('gara')
-  const d = w.add('d'); d.hello(); w.run(6000)
-  assert.equal(d.room!.phase, 'play'); assert.ok(!d.playing)
-  for (const s of [a, b, c]) finish(s)
-  w.run(6000); a.next(); w.run(9000)
+  const d = w.add('d'); d.hello(); w.run(9000)
   assert.ok(d.playing && d.canPlay)
+  finish(a); w.run(1000)
+  const e = w.add('e'); e.hello(); w.run(6000); assert.ok(!e.playing)
+  for (const s of [b, c, d]) finish(s)
+  w.run(6000); a.next(); w.run(9000)
+  assert.ok(e.playing && e.canPlay)
+})
+
+
+test('annulla: rimette com\'era, e insieme non tocca ciò che ha cambiato un altro', () => {
+  const { w, a, b } = trio('coop', 0)
+  const [x, y] = wrongs(a)
+  a.setMarks([x], 1); a.setMarks([y], 1); w.run(1000)
+  b.setMarks([x], 0); w.run(1000); b.setMarks([x], 1); w.run(1000)
+  a.undo(); w.run(1000); assert.deepEqual([...b.crosses()], [x])
+  a.undo(); w.run(1000); assert.deepEqual([...a.crosses()], [x])
+})
+
+test('messaggi rotti o estranei: ignorati senza danni', () => {
+  const { w, a, b } = trio('gara', 0)
+  const before = JSON.stringify(a.room)
+  const bad: unknown[] = [null, 3, {}, { id: 'z' }, { id: 'z', s: 9e15, m: null }, { id: 'z', s: 9e15, m: { k: 'snap' } }, { id: 'z', s: 9e15, m: { k: 'snap', snap: { name: 'x' } } },
+    { id: 'z', s: 9e15, m: { k: 'room' } }, { id: 'z', s: 9e15 + 2, m: { k: 'room', room: { ...a.room, v: 999, grid: 'ciao' } } }, { id: 'z', s: 9e15, m: { k: 'boh' } }, { id: 'z', s: 9e15, m: { k: 'pong', to: 'a' } }]
+  for (const m of bad) a.receive(m as Envelope)
+  assert.equal(JSON.stringify(a.room), before)
+  assert.ok(!a.peers.has('z'))
+  assert.ok(readRoom(JSON.parse(JSON.stringify(a.room))) && readSnap(JSON.parse(JSON.stringify(b.me))))
+  w.run(3000); finish(a); w.run(2000); assert.equal(b.live('a')!.cats.length, 6)
+})
+
+test('round chiuso da chi conduce, vittorie storiche, partita di ieri che non blocca', () => {
+  const { w, a, b, c } = trio('gara', 0)
+  a.configure({ rounds: 1 }); finish(b); w.run(1000)
+  c.closeRound(); assert.equal(c.room!.phase, 'play')
+  a.closeRound(); w.run(1000)
+  assert.deepEqual(c.room!.scores, { a: 0, b: 3, c: 0 })
+  a.next(); w.run(1000); assert.deepEqual(c.room!.wins, { b: 1 })
+  w.off.add('b'); w.off.add('c'); w.t += 4 * 3600_000; a.hello(); w.run(6000)
+  assert.equal(a.room!.phase, 'lobby'); assert.equal(a.who('b').name, 'b')
+})
+
+test('da soli: livelli, riprova sulla stessa griglia, sfida del giorno uguale per tutti', () => {
+  const w = new World()
+  const s = w.add('solo'); s.create('solo'); s.startSolo(1)
+  const g = s.room!.grid
+  for (const x of wrongs(s).slice(0, 3)) s.placeCat(x)
+  w.run(1500); assert.equal(s.room!.phase, 'result'); assert.equal(s.room!.last!.ok, false)
+  s.retrySolo(); assert.equal(s.room!.grid, g); assert.equal(s.lives, 3)
+  finish(s); w.run(1500); assert.equal(s.room!.last!.ok, true)
+  s.startSolo(17); assert.equal(s.room!.n, 10)
+  const d = [w.add('d1'), w.add('d2')].map(x => { x.create('solo'); x.startDaily('2026-12-26'); return x.room!.grid })
+  assert.equal(d[0], d[1])
+})
+
+test('sette round di fila in sei, con quattro messaggi su dieci persi', () => {
+  const w = new World(0.4)
+  const all = ['a', 'b', 'c', 'd', 'e', 'f'].map((x, i) => w.add(x, i * 900))
+  all[0].create('gara'); all[0].configure({ rounds: 7, diff: 'tosta' }); all.forEach(s => s.hello()); w.run(12000)
+  all[0].startMatch()
+  for (let r = 1; r <= 7; r++) {
+    w.run(26000)
+    for (const s of all) { assert.equal(s.room!.round, r); assert.equal(s.room!.roster.length, 6); finish(s); w.run(300) }
+    w.run(30000)
+    for (const s of all) assert.deepEqual(s.room!.scores, all[0].room!.scores)
+    all[0].next()
+  }
+  w.run(30000)
+  for (const s of all) { assert.equal(s.room!.phase, 'final'); assert.equal(Object.values(s.room!.scores).reduce((x, y) => x + y), 7 * 21) }
+})
+
+// ---- Dalla verifica a fasi del 26/12/2026 ----
+function solo(disk = new Map<string, string>()) {
+  const w = new World(0); w.disk = disk
+  const s = w.add('a')
+  return { w, s }
+}
+test('annulla dopo un gatto col doppio tocco si vede sempre', () => {
+  const { ps: [a] } = room(['a', 'b'])
+  const [c1] = wrongs(a)
+  a.setMarks([c1], 1)
+  const c = a.solution[0]; a.setMarks([c], 1); a.placeCat(c)
+  a.undo()
+  assert.equal(a.crosses().size, 0)
+})
+
+test('vantaggio con tetto, spento, e coop', () => {
+  const { w, ps } = room(['a', 'b', 'c'], 'gara', 0, { rounds: 7 })
+  const [a, b, c] = ps
+  let maxd = 0
+  for (let r = 1; r <= 7; r++) {
+    w.run(25000)
+    for (const p of ps) { assert.ok(p.canPlay, `round ${r} ${p.pid}`); finish(p); w.run(500) }
+    w.run(6000); assert.equal(a.room!.phase, 'result')
+    a.next(); w.run(2000)
+    if ((a.room!.phase as string) === 'play') maxd = Math.max(maxd, ...Object.values(a.room!.delay))
+  }
+  assert.equal(a.room!.phase, 'final'); assert.equal(maxd, 12000)
+  a.toLobby(); w.run(1000); a.configure({ handicap: false }); a.startMatch(); w.run(9000)
+  assert.deepEqual(Object.values(b.room!.delay), [0, 0, 0])
+  assert.deepEqual(Object.values(b.room!.scores), [0, 0, 0])
+})
+
+test('aiutino: 5 vite e più aiuti solo a chi ce l\'ha; coop 5 in comune', () => {
+  const { ps: [a, b] } = room(['a', 'b'], 'gara', 0, { easy: { b: true } })
+  assert.equal(a.maxLives, 3); assert.equal(b.maxLives, 5)
+  assert.deepEqual(b.helps(), { bulb: 5, mouse: 5, cat: 3 })
+  const k = room(['a', 'b'], 'coop', 0, { easy: { b: true } })
+  assert.equal(k.ps[0].maxLives, 5)
+})
+
+test('due conduttori in partizione e ricongiungimento: stessa stanza e gatti coerenti', () => {
+  const { w, ps: [a, b, c] } = room(['a', 'b', 'c'])
+  for (const p of [a, b, c]) finish(p)
+  w.run(6000); assert.equal(c.room!.phase, 'result')
+  w.group.set('a', 1); w.run(25000)
+  assert.ok(a.leading && b.leading, 'due conduttori')
+  a.next(); b.next(); w.run(20000)
+  assert.notEqual(a.room!.grid, b.room!.grid)
+  for (const p of [a, b]) for (const i of [0, 1]) assert.equal(p.placeCat(p.solution[i]), 'ok')
+  w.group.set('a', 0); w.run(12000)
+  assert.equal(a.room!.grid, b.room!.grid)
+  for (const p of [a, b, c]) {
+    const bad = p.me.cats.filter(x => !p.solution.includes(x.c))
+    assert.equal(bad.length, 0, `${p.pid}: ${bad.length} gatti di un'altra griglia contati nel round (${p.me.cats.length})`)
+  }
+})
+
+test('host sparito: nuovo arrivato dopo, orologio', () => {
+  const { w, ps: [a, b] } = room(['a', 'b'], 'gara', 0, {}, [0, 0])
+  w.off.add('a'); w.run(20000)
+  const d = w.add('d', 45000); d.hello(); w.run(8000)
+  assert.ok(Math.abs(d.now() - b.now()) < 2000, 'errore ' + (d.now() - b.now()))
+})
+
+test('conquista: chi ricarica vede le zone di chi è offline', () => {
+  const { w, ps: [a, b, c] } = room(['a', 'b', 'c'], 'conquista')
+  b.placeCat(b.solution[0]); w.run(2000); w.off.add('b'); w.run(3000)
+  const c2 = w.add('c', 6000); c2.hello(); w.run(8000)
+  assert.equal(a.cats().size, 1); assert.equal(c2.cats().size, 1)
+})
+
+test('gara: host ricarica dopo che b ha finito ed è uscito: i punti di b restano', () => {
+  const { w, ps: [a, b, c] } = room(['a', 'b', 'c'])
+  finish(b); w.run(2000); w.off.add('b'); w.run(3000)
+  const a2 = w.add('a', 0); a2.hello(); w.run(5000); finish(a2); finish(c); w.run(100000)
+  assert.equal(a2.room!.phase, 'result'); assert.ok(a2.room!.scores.b > 0, JSON.stringify(a2.room!.scores))
+})
+
+test('telefono bloccato al "prossimo round": entra appena torna', () => {
+  const { w, ps: [a, b, c] } = room(['a', 'b', 'c'])
+  for (const p of [a, b, c]) finish(p); w.run(6000)
+  w.asleep.add('c'); w.run(20000); a.next(); w.run(2000)
+  w.asleep.delete('c'); w.run(6000)
+  assert.ok(c.playing, 'c escluso: roster ' + a.room!.roster)
+})
+
+test('solo: ricarica a metà livello', () => {
+  const d = new Map<string, string>()
+  const a = solo(d); a.s.create('solo'); a.s.startSolo(1); a.w.run(500); a.s.placeCat(a.s.solution[0])
+  const b = solo(d); assert.equal(b.s.me.cats.length, 1); assert.ok(b.s.canPlay)
+})
+
+for (const n of [2, 6]) test(`${n} giocatori: gara, conquista, dispetti, coop fino al finale`, () => {
+  const ids = 'abcdef'.slice(0, n).split('')
+  for (const mode of ['gara', 'conquista', 'dispetti', 'coop'] as const) {
+    const { w, ps } = room(ids, mode, 0.2, { rounds: 3 })
+    for (let r = 1; r <= 3; r++) {
+      for (const p of ps) { assert.equal(p.room!.round, r, mode); assert.equal(p.room!.roster.length, n) }
+      w.run(14000)
+      if (mode === 'coop' || mode === 'conquista') { const sol = ps[0].solution; sol.forEach((c, i) => { ps[i % n].placeCat(c); w.run(100) }) }
+      else for (const p of ps) { finish(p); w.run(300) }
+      w.run(8000)
+      for (const p of ps) assert.equal(p.room!.phase, 'result', mode)
+      ps[0].next(); w.run(9000)
+    }
+    for (const p of ps) { assert.equal(p.room!.phase, 'final'); assert.deepEqual(p.room!.scores, ps[0].room!.scores) }
+  }
+})
+
+for (const skew of [-60000, 60000]) test(`orologio: host sparito e telefono ricaricato con orologio ${skew}`, () => {
+  const { w, ps: [a, b, c] } = room(['a', 'b', 'c'], 'gara', 0, {}, [0, 0, skew])
+  w.off.add('a'); w.run(20000)
+  const c2 = w.add('c', skew); c2.hello(); w.run(12000)
+  assert.ok(Math.abs(c2.now() - b.now()) < 2000, 'errore ' + (c2.now() - b.now()))
+})
+
+test('trascinare partendo da un gatto: un solo annulla per il tratto, e il resto resta', () => {
+  const { ps: [a] } = room(['a', 'b'])
+  a.placeCat(a.solution[0])
+  const [c1, c2] = wrongs(a)
+  a.beginStroke(); a.setMarks([c1], 1, true)
+  a.beginStroke(); a.setMarks([a.solution[0]], 1, true); a.setMarks([c2], 1, true); a.setMarks([wrongs(a)[2]], 1, true)
+  a.undo(); assert.deepEqual([...a.crosses()], [c1])
+})
+test('aiuti: si consumano, si azzerano al round nuovo; i gatti trovati con l\'aiuto non danno dispetti; massimo tre', () => {
+  const { w, ps: [a, b] } = room(['a', 'b'], 'dispetti', 0, { diff: 'tosta' })
+  a.useCat(); assert.equal(a.helps().cat, 0); assert.equal(a.useCat(), -1); assert.equal(a.powers.length, 0)
+  assert.ok(a.useMouse() > 0); assert.equal(a.helps().mouse, 2)
+  assert.ok(a.useBulb()); assert.equal(a.helps().bulb, 2)
+  for (const c of b.solution.slice(0, 7)) b.placeCat(c)
+  assert.equal(b.powers.length, 3); assert.ok(b.cast(0, 'a')); assert.equal(b.powers.length, 2)
+  finish(a); finish(b); w.run(6000); a.next(); w.run(12000)
+  assert.deepEqual(a.helps(), { bulb: 3, mouse: 3, cat: 1 }); assert.equal(b.powers.length, 0)
+})
+test('coop: pesciolini finiti chiude la partita; due che sbagliano la stessa casella ne perdono uno', () => {
+  const { w, ps: [a, b] } = room(['a', 'b'], 'coop', 0, { rounds: 3 })
+  const x = wrongs(a)
+  a.placeCat(x[0]); b.placeCat(x[0]); w.run(1000); assert.equal(a.lives, 2); assert.equal(b.lives, 2)
+  a.placeCat(x[1]); b.placeCat(x[2]); w.run(3000)
+  assert.equal(b.room!.phase, 'result'); a.next(); w.run(1000); assert.equal(b.room!.phase, 'final')
+})
+test('scadenza: 90 secondi dal primo che finisce', () => {
+  const { w, ps: [a, b, c] } = room(['a', 'b', 'c'])
+  finish(b); w.run(60000); finish(c); w.run(25000); assert.equal(a.room!.phase, 'play'); assert.ok(a.canPlay)
+  w.run(8000); assert.equal(a.room!.phase, 'result')
+})
+test('suggerimento: segnala prima una X messa sopra un gatto', () => {
+  const { ps: [a] } = room(['a', 'b'])
+  a.setMarks([a.solution[2]], 1)
+  assert.match(a.useBulb()!.text, /X è sbagliata/)
+})
+
+test('due gatti in diagonale si escludono; lontani no', () => {
+  const g = { n: 6, reg: [...Array(36).keys()].map(i => i % 6), pal: [0, 1, 2, 3, 4, 5] }
+  assert.ok(sees(g, 0, 7)); assert.ok(!sees(g, 0, 14))
+})
+test('tutti fuori: il round si chiude senza vincitori; vantaggio spento o insieme: nessun ritardo', () => {
+  const { w, ps: [a, b] } = room(['a', 'b'], 'gara', 0, { handicap: false })
+  for (const s of [a, b]) for (const x of wrongs(s).slice(0, 3)) s.placeCat(x)
+  w.run(3000); assert.equal(b.room!.phase, 'result'); assert.deepEqual(b.room!.last, { ok: false, pts: {}, order: [] })
+  a.next(); w.run(9000); finish(a); w.run(300); finish(b); w.run(4000); a.next(); w.run(1000)
+  assert.deepEqual(b.room!.scores, { a: 2, b: 1 }); assert.deepEqual(b.room!.delay, { a: 0, b: 0 })
+})
+test('una stanza più vecchia non sostituisce quella attuale', () => {
+  const { w, ps: [a, b] } = room(['a', 'b'])
+  const old = JSON.parse(JSON.stringify(b.room))
+  finish(a); finish(b); w.run(4000)
+  b.receive({ id: 'a', s: 9e15, m: { k: 'room', room: old } }); assert.equal(b.room!.phase, 'result')
 })
