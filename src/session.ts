@@ -8,9 +8,16 @@ export type Diff = 'morbida' | 'giusta' | 'tosta'
 export type Power = 'nebbia' | 'gatto' | 'sbiadito'
 
 export const SIZES: Record<Diff, number[]> = {
-  morbida: [6, 6, 7, 7, 8],
-  giusta: [6, 7, 8, 9, 9],
-  tosta: [8, 9, 10, 10, 10],
+  morbida: [6, 7, 7, 8, 8],
+  giusta: [7, 8, 9, 9, 10],
+  tosta: [9, 10, 10, 10, 10],
+}
+/** Quanto ragionamento deve chiedere la griglia (vedi `effort`). */
+const EFFORT: Record<Diff, [number, number]> = { morbida: [2, 9], giusta: [12, 26], tosta: [26, 99] }
+/** Da soli si parte già con un po' di ragionamento e si sale a ogni livello. */
+export const soloPlan = (level: number): { n: number; effort: [number, number] } => {
+  const min = Math.min(30, 6 + (level - 1) * 1.5)
+  return { n: Math.min(10, 7 + Math.floor((level - 1) / 3)), effort: [min, min >= 26 ? 99 : min + 12] }
 }
 export const POWER_MS: Record<Power, number> = { nebbia: 9000, gatto: 9000, sbiadito: 8000 }
 export const BLOCK_MS = 5000
@@ -266,8 +273,8 @@ export class Session {
   private newRound(round: number, scores: Record<string, number>): Partial<Room> {
     const r = this.room!
     const list = SIZES[r.diff]
-    const n = r.mode === 'solo' ? Math.min(10, 6 + Math.floor((round - 1) / 4)) : list[Math.min(list.length - 1, Math.floor(((round - 1) / r.rounds) * list.length))]
-    const g = generate(n, mulberry32(Math.floor(this.env.random() * 2 ** 32)), r.diff === 'morbida' ? 1 : n > 7 ? 3 : 2, r.diff === 'morbida' ? 3 : 4)
+    const n = r.mode === 'solo' ? soloPlan(round).n : list[Math.min(list.length - 1, Math.floor(((round - 1) / r.rounds) * list.length))]
+    const g = generate(n, mulberry32(Math.floor(this.env.random() * 2 ** 32)), ...(r.mode === 'solo' ? soloPlan(round).effort : EFFORT[r.diff]))
     const roster = this.online
     const all = Object.fromEntries(roster.map(id => [id, scores[id] ?? 0]))
     const min = Math.min(...Object.values(all))
@@ -281,8 +288,8 @@ export class Session {
   startDaily(date: string) {
     let h = 7
     for (const ch of date) h = Math.imul(h, 31) + ch.charCodeAt(0) | 0
-    const g = generate(8, mulberry32(h), 3, 4)
-    this.setRoom({ gid: date, daily: date, last: null, phase: 'play', round: 1, n: 8, grid: encodeGrid(g), roster: [this.pid], delay: {}, startAt: this.now() })
+    const g = generate(9, mulberry32(h), 20, 40)
+    this.setRoom({ gid: date, daily: date, last: null, phase: 'play', round: 1, n: 9, grid: encodeGrid(g), roster: [this.pid], delay: {}, startAt: this.now() })
   }
   startSolo(level: number) { this.setRoom({ daily: '', gid: uid(this.env.random), last: null, ...this.newRound(level, {}) }) }
   retrySolo() { this.setRoom({ gid: uid(this.env.random), phase: 'play', last: null, startAt: this.now() }) }

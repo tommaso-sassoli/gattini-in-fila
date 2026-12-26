@@ -22,25 +22,25 @@ const scenari = {
     const { A, B, sol } = await game(srv)
     srv.wss.clients.forEach(c => c.pause())
     await place(B, sol[0])
-    return until('mossa di B vista da A', async () => await progress(A, 'Giulia') === '1 su 6', 25000)
+    return until('mossa di B vista da A', async () => await progress(A, 'Giulia') === '1 su 7', 25000)
   },
   async 'ritorno in primo piano con collegamento muto'(srv) {
     const { A, B, sol } = await game(srv)
     srv.wss.clients.forEach(c => c.pause())
     await place(B, sol[0])
     for (const p of [A, B]) await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-    return until('mossa di B vista da A', async () => await progress(A, 'Giulia') === '1 su 6', 9000)
+    return until('mossa di B vista da A', async () => await progress(A, 'Giulia') === '1 su 7', 9000)
   },
   async 'broker che cade e torna'(srv) {
     const { A, B, sol } = await game(srv)
     srv.wss.clients.forEach(c => c.terminate()); await place(B, sol[0])
-    return until('mossa di B vista da A', async () => await progress(A, 'Giulia') === '1 su 6', 9000)
+    return until('mossa di B vista da A', async () => await progress(A, 'Giulia') === '1 su 7', 9000)
   },
   async 'ricarica di chi ha creato e di chi ospita'(srv) {
     const { A, B, sol } = await game(srv)
     await place(A, sol[0]); await place(B, sol[0]); await place(B, sol[1]); await wait(400)
     await Promise.all([A.reload(), B.reload()])
-    return until('avanzamenti ritrovati', async () => await progress(A, 'Giulia') === '2 su 6' && await progress(B, 'Tommi') === '1 su 6')
+    return until('avanzamenti ritrovati', async () => await progress(A, 'Giulia') === '2 su 7' && await progress(B, 'Tommi') === '1 su 7')
   },
   async 'due schede: resta attiva solo l\'ultima'(srv) {
     const { A, B, hash } = await game(srv)

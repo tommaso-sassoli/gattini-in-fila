@@ -1,4 +1,5 @@
 import './polyfill'
+import { feedback, play, unlock } from './sound'
 import { cat, cross, earShape, fish, FURS, icons } from './art'
 import { COLOR_NAMES, type Step } from './game'
 import { Net, newSecret, validSecret } from './net'
@@ -128,6 +129,11 @@ async function share() {
 // ---------- Schermate ----------
 const rules = `<ul class="rules"><li><b>Un gatto</b> per ogni riga, colonna e colore.</li><li><b>I gatti non si toccano</b>, nemmeno in diagonale.</li><li><b>Un tocco</b> mette la X, <b>due tocchi</b> il gatto. Trascina per segnare più X.</li><li><b>Ogni errore</b> costa un pesciolino. Finiti quelli, sei fuori.</li></ul>`
 
+let sound = store.get('sound') !== '0'
+feedback(sound)
+function setSound(v: boolean) { sound = v; store.set('sound', v ? '1' : '0'); feedback(v); unlock() }
+for (const t of ['pointerup', 'click', 'keydown']) document.addEventListener(t, unlock, true)
+const soundSwitch = () => `<button class="sw" role="switch" data-a="sound" aria-checked="${sound}"><i></i><span><b>Suoni e vibrazione</b></span></button>`
 function homeHtml() {
   const guest = linkSecret(), last = !guest && validSecret(store.get('last') ?? ''), done = dailyTime(), lead = guest || last
   return `<div class="hero"><span>${cat(0, 'felice')}</span><span>${cat(1)}</span><span>${cat(3)}</span></div>
@@ -135,7 +141,7 @@ function homeHtml() {
   <h2><label for="name">Come ti chiami?</label></h2><input class="field" id="name" maxlength="14" autocomplete="given-name" value="${esc(profile.name)}">
   <h2>Il tuo gatto</h2><div class="furs">${FURS.map((f, i) => `<button data-a="fur" data-v="${i}" aria-label="${f.name}" aria-pressed="${i === profile.fur}">${cat(i)}</button>`).join('')}</div>
   <div class="stack">${lead ? `<button class="btn main" data-a="join">${guest ? 'Entra nella stanza' : 'Torna nella vostra stanza'}</button>` : ''}<button class="btn ${lead ? '' : 'main'}" data-a="create">${lead ? 'Crea un\'altra stanza' : 'Crea una stanza'}</button><button class="btn" data-a="daily">Sfida del giorno${done ? `, fatta in ${clock(done)}` : ''}</button><button class="btn" data-a="solo">Gioca da solo, livello ${Number(store.get('level') ?? 1)}</button></div>
-  <h2>Regole</h2>${rules}`
+  <div class="panel suoni">${soundSwitch()}</div><h2>Regole</h2>${rules}`
 }
 const lobbyHtml = `<div class="top"><button class="round" data-a="leave" aria-label="Esci dalla stanza">${icons.back}</button><button id="net" data-a="net"></button></div>
   <h2>Chi c'è</h2><div class="panel" id="who"></div>
@@ -163,6 +169,7 @@ function draw() {
   const r = S?.room
   const want = !S ? 'home' : !r ? 'wait' : r.phase === 'lobby' || (r.phase === 'final' && r.mode === 'solo') ? 'lobby' : r.phase === 'final' ? 'final' : 'play:' + S.key
   if (want !== screen) {
+    if (want === 'final' && screen.startsWith('play')) play('finale')
     screen = want; flash.until = 0; $('toast')!.className = ''; tip = null; aim = -1; stroke.on = false; tap.c = -1; peek = false; tool = 'x'
     app.className = (r?.mode === 'solo' ? 'solo ' : '') + (want.startsWith('play') ? 'play' : '')
     app.innerHTML = want === 'home' ? homeHtml() : want === 'wait' ? `<div class="top"><button class="round" data-a="leave" aria-label="Esci">${icons.back}</button><button id="net" data-a="net"></button></div><div class="hero"><span>${cat(profile.fur)}</span></div><h1>Cerco la stanza</h1><p id="waitmsg"></p>` : want === 'lobby' ? lobbyHtml : want === 'final' ? '<div id="final"></div>' : playHtml
@@ -194,16 +201,25 @@ function drawLobby() {
   put('go', lead ? `<button class="btn main" data-a="start" ${n > 1 ? '' : 'disabled'}>${n > 1 ? `Si comincia in ${n}` : 'Aspetto che entri qualcuno'}</button>` : `<p>Decide ${esc(s.who(s.leader).name)}. Aspetta il via.</p>`)
 }
 
+/** Misure in pixel interi: caselle e spazi tutti uguali, e niente può allargarli. */
+function fitBoard() {
+  const b = $('board'), n = S?.room?.n
+  if (!b || !n) return
+  const w = b.parentElement!.clientWidth - 16, gap = w < 300 ? 2 : 3, cell = Math.floor((w - gap * (n - 1)) / n)
+  if (cell < 1) return
+  b.style.gap = `${gap}px`
+  b.style.gridTemplateColumns = b.style.gridTemplateRows = `repeat(${n},${cell}px)`
+  const side = cell * n + gap * (n - 1)
+  b.style.width = b.style.height = `${side}px`
+  b.style.marginLeft = `${Math.floor((w - side) / 2)}px`
+}
+const fitter = new ResizeObserver(fitBoard)
+
 function buildBoard() {
   const s = S!, g = s.grid, b = $('board')!
-  b.style.gridTemplateColumns = b.style.gridTemplateRows = `repeat(${g.n},minmax(0,1fr))`
-  // Le caselle della stessa zona sono unite fra loro: la zona si riconosce anche senza distinguere i colori.
-  b.innerHTML = g.reg.map((k, i) => {
-    const col = `var(--c${g.pal[k]})`, join: string[] = []
-    if (i % g.n < g.n - 1 && g.reg[i + 1] === k) join.push(`var(--g) 0 0 ${col}`)
-    if (g.reg[i + g.n] === k) join.push(`0 var(--g) 0 ${col}`)
-    return `<div class="cell" role="gridcell" tabindex="${i ? -1 : 0}" data-c="${i}" style="background:${col}${join.length ? `;--j:${join.join(',')}` : ''}"></div>`
-  }).join('')
+  b.innerHTML = g.reg.map((k, i) => `<div class="cell" role="gridcell" tabindex="${i ? -1 : 0}" data-c="${i}" style="background:var(--c${g.pal[k]})"></div>`).join('')
+  fitBoard()
+  fitter.disconnect(); fitter.observe(b.parentElement!)
   b.onkeydown = e => {
     const c = Number((e.target as HTMLElement).dataset.c), n = g.n
     const to = { ArrowLeft: c % n ? c - 1 : c, ArrowRight: c % n < n - 1 ? c + 1 : c, ArrowUp: c - n, ArrowDown: c + n }[e.key]
@@ -237,6 +253,7 @@ function buildBoard() {
     stroke = { on: true, v: s.crosses().has(c) && !s.cats().has(c) ? 0 : 1, first: c, last: c, moved: false, started: true }
     s.beginStroke()
     s.setMarks([c], stroke.v, true)
+    play(stroke.v ? 'x' : 'togli')
   }
   b.onpointermove = e => {
     if (!stroke.on) return
@@ -247,18 +264,19 @@ function buildBoard() {
     const line = Array.from({ length: k }, (_, i) => (((a / n) | 0) + Math.round((dr * (i + 1)) / k)) * n + (a % n) + Math.round((dc * (i + 1)) / k))
     stroke.last = c; tap.c = -1
     s.setMarks(line, stroke.v, true)
+    play(stroke.v ? 'x' : 'togli')
   }
   b.onpointerup = b.onpointercancel = () => { stroke.on = false }
 }
 function place(c: number) {
   const s = S!, res = s.placeCat(c)
   if (res === 'no') {
-    navigator.vibrate?.(120)
+    play('errore')
     const el = document.querySelector(`[data-c="${c}"]`)
     el?.classList.add('bad'); setTimeout(() => el?.classList.remove('bad'), 450)
     toast(s.room!.mode === 'conquista' ? 'Qui non c\'è: 5 secondi fermo' : 'Qui non c\'è nessun gatto')
   } else if (res === 'gia') toast('Qui hai già provato: non c\'è')
-  else if (res === 'ok') navigator.vibrate?.(20)
+  else if (res === 'ok') play('gatto')
 }
 
 const progress = (s: Session, id: string, x: Snap | undefined) => {
@@ -266,6 +284,7 @@ const progress = (s: Session, id: string, x: Snap | undefined) => {
   if (r.mode === 'conquista' || r.mode === 'coop') { let k = 0; for (const o of s.cats().values()) if (o === id) k++; return r.mode === 'coop' ? `${k} ${k === 1 ? 'trovato' : 'trovati'}` : `${k} ${k === 1 ? 'zona' : 'zone'}` }
   return !x ? 'in arrivo' : x.done ? 'finito!' : x.out ? 'fuori' : `${x.cats.length} su ${r.n}`
 }
+let heard = { key: '', won: false, wait: 0, curses: 0 }
 function drawPlay() {
   const s = S!, r = s.room!, g = s.grid, now = s.now()
   if (seen.key !== s.key) seen = { key: s.key, errs: s.errors, powers: s.powers.length }
@@ -278,6 +297,9 @@ function drawPlay() {
   }
   if (s.powers.length > was.powers) toast('Hai un dispetto! Toccalo, poi scegli a chi farlo')
   const cats = s.cats(), xs = s.crosses(), over = r.phase === 'result', solved = over || s.me.done > 0
+  const won = over ? solvedByMe(s) : s.me.done > 0
+  if (won && !heard.won && heard.key === s.key) play('risolto')
+  heard = { key: s.key, won, wait: heard.key === s.key ? heard.wait : 0, curses: heard.key === s.key ? heard.curses : 0 }
   const endT = s.me.done || s.me.out || now
   put('round', `${r.daily ? 'Sfida' : r.mode === 'solo' ? 'Livello' : 'Round'}<b>${r.daily ? r.daily.slice(8) + '/' + r.daily.slice(5, 7) : r.round}${r.mode === 'solo' ? '' : '/' + r.rounds}</b>`)
   put('time', `Tempo<b>${over && !s.me.done && !s.me.out ? '–' : clock(endT - r.startAt)}</b>`)
@@ -316,6 +338,11 @@ function drawPlay() {
 
   // Sopra la griglia: conto alla rovescia, attese, dispetti.
   const wait = s.myStart - now
+  const left = !over && s.playing ? Math.max(0, Math.ceil(wait / 1000)) : 0
+  if (left !== heard.wait && r.mode !== 'solo') { if (left && left <= 3) play('conto'); else if (!left && !over) play('via') }
+  heard.wait = left
+  if (curses.length > heard.curses) play('dispetto')
+  heard.curses = curses.length
   let veil = ''
   if (!over) {
     if (!s.playing) veil = `<div class="veil"><p>Partita in corso.<br>Entri dal prossimo round.</p></div>`
@@ -349,7 +376,7 @@ function drawPlay() {
   put('reacts', r.mode === 'solo' ? '' : EMOJI.map(e => `<button data-a="react" data-v="${e}" aria-label="Reazione ${e}">${e}</button>`).join(''))
 
   let sheet = ''
-  if (helpOpen) sheet = `<div class="sheet"><div role="dialog" aria-label="Regole"><h1>${r.mode === 'solo' ? 'Regole' : MODES[r.mode][0]}</h1>${r.mode === 'solo' ? '' : `<p>${MODES[r.mode][1]}</p>`}<div class="panel">${rules}<br><ul class="rules"><li><b>Lampadina:</b> spiega la prossima mossa.</li><li><b>Topolino:</b> mette le X attorno ai gatti già trovati.</li><li><b>Gatto:</b> ne trova uno per te.</li><li><b>Freccia:</b> annulla le ultime X.</li><li><b>Il primo pulsante</b> sceglie se un tocco mette la X o il gatto.</li></ul></div><button class="btn main" data-a="help">Ho capito</button>${s.leading && r.mode !== 'solo' && !over ? '<button class="btn" data-a="close">Chiudi questo round</button>' : ''}</div></div>`
+  if (helpOpen) sheet = `<div class="sheet"><div role="dialog" aria-label="Regole"><h1>${r.mode === 'solo' ? 'Regole' : MODES[r.mode][0]}</h1>${r.mode === 'solo' ? '' : `<p>${MODES[r.mode][1]}</p>`}<div class="panel">${rules}<br><ul class="rules"><li><b>Lampadina:</b> spiega la prossima mossa.</li><li><b>Topolino:</b> mette le X attorno ai gatti già trovati.</li><li><b>Gatto:</b> ne trova uno per te.</li><li><b>Freccia:</b> annulla le ultime X.</li><li><b>Il primo pulsante</b> sceglie se un tocco mette la X o il gatto.</li></ul></div><div class="panel suoni">${soundSwitch()}</div><button class="btn main" data-a="help">Ho capito</button>${s.leading && r.mode !== 'solo' && !over ? '<button class="btn" data-a="close">Chiudi questo round</button>' : ''}</div></div>`
   else if (over) sheet = peek ? '<div class="peek"><button class="btn main" data-a="peek">Torna al risultato</button></div>' : resultHtml(s)
   put('sheet', sheet)
 }
@@ -428,6 +455,7 @@ app.addEventListener('click', e => {
     case 'diff': s.configure({ diff: v as Diff }); break
     case 'rounds': s.configure({ rounds: +v }); break
     case 'handicap': s.configure({ handicap: !s.room!.handicap }); break
+    case 'sound': setSound(!sound); b.setAttribute('aria-checked', String(sound)); play('gatto'); break
     case 'calm': profile.calm = !profile.calm; store.set('calm', profile.calm ? '1' : '0'); s.profile({ calm: profile.calm }); break
     case 'start': case 'next': if (net && !net.connected) { toast('Non sei collegato: riprovo da solo, attendi un attimo'); break } if (b.dataset.a === 'next') { s.next(); break } s.startMatch(); break
     case 'lobby': s.toLobby(); break
@@ -438,7 +466,7 @@ app.addEventListener('click', e => {
     case 'tool': tool = tool === 'x' ? 'gatto' : 'x'; toast(tool === 'x' ? 'Ora un tocco mette la X' : 'Ora un tocco mette il gatto'); draw(); break
     case 'peek': peek = !peek; draw(); break
     case 'mouse': if (!s.useMouse()) toast('Nessuna X ovvia da mettere'); break
-    case 'cat': tip = null; s.useCat(); break
+    case 'cat': tip = null; s.useCat(); play('gatto'); break
     case 'undo': s.undo(); break
     case 'react': s.react(v); break
     case 'aim': flash.until = 0; aim = aim === +v ? -1 : +v; draw(); break

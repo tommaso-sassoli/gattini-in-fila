@@ -261,12 +261,31 @@ function attempt(n: number, rnd: Rng): Grid | null {
   return null
 }
 
-/** Griglia con una sola soluzione, raggiungibile con la logica. */
-export function generate(n: number, rnd: Rng, min = 1, max = 4): Grid {
-  for (let tries = 0; ; tries++) {
-    const g = attempt(n, rnd)
-    if (!g) continue
-    const lv = rate(g)
-    if (lv > 0 && ((lv >= min && lv <= max) || tries > 300)) return g
+/** Quanti ragionamenti difficili servono in tutto: 0 se non basta la logica. */
+export function effort(g: Grid): number {
+  const d = new Deducer(g)
+  let e = 1
+  while (!d.done) {
+    const s = d.next()
+    if (!s) return 0
+    e += [0, 0, 1, 3, 8][s.level]
+    d.apply(s)
   }
+  return e
+}
+
+/** Griglia con una sola soluzione, raggiungibile con la logica, con uno sforzo tra min e max o il più vicino trovato.
+ *  Si contano i tentativi, non il tempo: con lo stesso seme ogni telefono ottiene la stessa griglia. */
+export function generate(n: number, rnd: Rng, min = 1, max = 99): Grid {
+  let best: Grid | null = null, off = Infinity
+  for (let good = 0; !best || good < (n > 9 ? 40 : 80);) {
+    const g = attempt(n, rnd)
+    const e = g ? effort(g) : 0
+    if (!g || !e) continue
+    good++
+    const d = e < min ? min - e : e > max ? e - max : 0
+    if (d < off) { best = g; off = d }
+    if (!d) break
+  }
+  return best!
 }

@@ -1,5 +1,5 @@
 :root{--bg:#f7f1ed;--card:#fff;--ink:#7d4a46;--soft:#a57f79;--line:#eadfd8;--pink:#d92f6b;--green:#127a43;--shadow:0 3px 10px #c98f6a33;
---c0:#a06d50;--c1:#e39a35;--c2:#f3d673;--c3:#90cf75;--c4:#4fa59f;--c5:#73c8f4;--c6:#46608f;--c7:#9470cf;--c8:#c56aa8;--c9:#ffb1cb}
+--c0:#a06d50;--c1:#e39a35;--c2:#f3d673;--c3:#90cf75;--c4:#2a8a80;--c5:#73c8f4;--c6:#46608f;--c7:#9470cf;--c8:#cf5fae;--c9:#ffb1cb}
 *{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
 html{background:var(--bg);-webkit-text-size-adjust:100%}
 body{font:500 16px/1.4 ui-rounded,"SF Pro Rounded","Nunito","Varela Round",Roboto,system-ui,sans-serif;color:var(--ink);min-height:100vh;min-height:100dvh;touch-action:manipulation}
@@ -82,8 +82,8 @@ main.nuovo{animation:entra .2s ease-out}
 .tab{align-self:center;display:flex;gap:3px;background:var(--card);border-radius:18px 18px 0 0;padding:7px 16px 0}
 .tab span{width:clamp(20px,6.4vw,29px);height:clamp(20px,6.4vw,29px)}
 .boardwrap{background:var(--card);border-radius:18px;padding:8px;position:relative;margin:0 -4px}
-.board{--g:clamp(2px,.9vw,4px);display:grid;grid-auto-rows:0;aspect-ratio:1;contain:layout style;gap:var(--g);position:relative;touch-action:none;user-select:none;-webkit-user-select:none;transition:filter .3s}
-.cell{min-width:0;min-height:0;border-radius:18%;position:relative;box-shadow:var(--j,0 0 0 transparent)}
+.board{display:grid;margin:auto;position:relative;touch-action:none;user-select:none;-webkit-user-select:none;transition:filter .3s}
+.cell{min-width:0;min-height:0;border-radius:18%;position:relative}
 /* Il disegno è fuori dal flusso: in Safari, altrimenti, allargherebbe la casella e sposterebbe la griglia. */
 .cell>*{position:absolute;inset:4%;width:92%;height:92%;pointer-events:none}
 .cell .in{animation:gatto .34s cubic-bezier(.3,1.6,.5,1)}
@@ -92,6 +92,7 @@ main.nuovo{animation:entra .2s ease-out}
 .cell.target{box-shadow:inset 0 0 0 4px #fff,0 0 0 3px var(--pink);z-index:1}
 .dimmed .cell:not(.focus):not(.target){opacity:.42}
 .cell.own:after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 3px #fff}
+.suoni{margin-top:14px}
 .board.sbiadito{filter:saturate(.1)}
 .fog{position:absolute;border-radius:40%;background:#dfe7ec;box-shadow:0 0 22px 16px #dfe7ec;z-index:3;display:grid;place-items:center;pointer-events:none}
 .fog svg{width:44%;height:44%}

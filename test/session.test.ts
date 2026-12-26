@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Deducer, sees, connected, generate, hint, mulberry32, rate, solve } from '../src/game'
-import { LAST_CALL_MS, readRoom, readSnap, type Envelope } from '../src/session'
+import { Deducer, effort, encodeGrid, sees, connected, generate, hint, mulberry32, rate, solve } from '../src/game'
+import { LAST_CALL_MS, soloPlan, readRoom, readSnap, type Envelope } from '../src/session'
 import { World, finish, room, wrongs } from './world'
 
 test('griglie: una soluzione, zone unite, risolvibili con la logica e con gli aiuti', () => {
@@ -72,11 +72,11 @@ test('conquista: la zona va a chi arriva prima, uguale per tutti', () => {
   const sol = a.solution
   b.placeCat(sol[0]); w.t += 300; a.placeCat(sol[0]); c.placeCat(sol[1]); w.run(5000)
   for (const s of [a, b, c]) assert.equal(s.cats().get(sol[0]), 'b')
-  assert.equal(a.placeCat([...Array(36).keys()].find(x => !sol.includes(x))!), 'no')
+  assert.equal(a.placeCat([...a.grid.reg.keys()].find(x => !sol.includes(x))!), 'no')
   assert.ok(!a.canPlay); w.run(5200); assert.ok(a.canPlay)
   for (const x of sol.slice(2)) a.placeCat(x)
   w.run(8000)
-  assert.deepEqual(c.room!.scores, { a: 4, b: 1, c: 1 })
+  assert.deepEqual(c.room!.scores, { a: sol.length - 2, b: 1, c: 1 })
 })
 
 test('dispetti: ogni due gatti un potere, che colpisce solo il bersaglio e scade', () => {
@@ -142,7 +142,7 @@ test('messaggi rotti o estranei: ignorati senza danni', () => {
   assert.equal(JSON.stringify(a.room), before)
   assert.ok(!a.peers.has('z'))
   assert.ok(readRoom(JSON.parse(JSON.stringify(a.room))) && readSnap(JSON.parse(JSON.stringify(b.me))))
-  w.run(3000); finish(a); w.run(2000); assert.equal(b.live('a')!.cats.length, 6)
+  w.run(3000); finish(a); w.run(2000); assert.equal(b.live('a')!.cats.length, a.solution.length)
 })
 
 test('round chiuso da chi conduce, vittorie storiche, partita di ieri che non blocca', () => {
@@ -378,4 +378,12 @@ test('una stanza più vecchia non sostituisce quella attuale', () => {
   const old = JSON.parse(JSON.stringify(b.room))
   finish(a); finish(b); w.run(4000)
   b.receive({ id: 'a', s: 9e15, m: { k: 'room', room: old } }); assert.equal(b.room!.phase, 'result')
+})
+
+test('difficoltà: Morbida < Giusta < Tosta, e da soli si sale di livello', () => {
+  const avg = (n: number, min: number, max: number) => { let t = 0; for (let i = 0; i < 12; i++) t += effort(generate(n, mulberry32(i * 7 + n), min, max)); return t / 12 }
+  const [a, b, c] = [avg(7, 2, 9), avg(9, 12, 26), avg(10, 26, 99)]
+  assert.ok(a <= 9 && b >= 12 && c >= 24, `${a} ${b} ${c}`)
+  for (let l = 1; l < 40; l++) assert.ok(soloPlan(l + 1).effort[0] >= soloPlan(l).effort[0] && soloPlan(l + 1).n >= soloPlan(l).n)
+  assert.equal(encodeGrid(generate(9, mulberry32(5), 20, 40)), encodeGrid(generate(9, mulberry32(5), 20, 40)))
 })
