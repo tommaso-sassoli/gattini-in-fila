@@ -68,7 +68,7 @@ async function enter(sec: string, create: boolean) {
   s.onChange = draw
   if (create) s.create('gara')
   draw()
-  const n = await Net.open(sec, e => { if (S === s) s.receive(e) }, draw, () => { if (S === s) s.hello() })
+  const n = await Net.open(sec, pid, e => { if (S === s) s.receive(e) }, draw, () => { if (S === s) s.hello() })
   if (S !== s) { n.close(); return }
   mine = net = n
   draw()
@@ -430,7 +430,9 @@ const release = () => setTimeout(() => { pressed = null }, 0)
 document.addEventListener('pointerup', release, true)
 document.addEventListener('pointercancel', release, true)
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && helpOpen) { helpOpen = false; draw() } })
-document.addEventListener('visibilitychange', () => { if (!document.hidden && net) { net.wake(); S?.hello() } })
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) S?.flush()
+  if (!document.hidden && net) { net.wake(); S?.hello() } })
 window.addEventListener('hashchange', () => { if (linkSecret() !== secret) { if (net) net.close(); net = null; S = null; draw() } })
 setInterval(() => {
   if (!S) return

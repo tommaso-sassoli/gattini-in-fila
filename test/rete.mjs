@@ -6,7 +6,7 @@ const { chromium } = createRequire(import.meta.url)('playwright')
 const browser = await chromium.launch()
 const wait = ms => new Promise(r => setTimeout(r, ms))
 const progress = (p, who) => p.locator('.rival', { hasText: who }).locator('.sub').textContent()
-const until = async (what, f, ms = 15000) => { const t = Date.now(); while (!(await f().catch(() => false))) { if (Date.now() - t > ms) throw Error('mai: ' + what); await wait(100) } return ((Date.now() - t) / 1000).toFixed(1) + 's' }
+const until = async (what, f, ms = 15000) => { const t = Date.now(); while (!(await f().catch(() => false))) { if (Date.now() - t > ms) { if (process.env.FOTO) for (const c of browser.contexts()) for (const [i, p] of c.pages().entries()) await p.screenshot({ path: `test/out/guasto-${what.slice(0, 5)}-${browser.contexts().indexOf(c)}.png` }).catch(() => {}); throw Error('mai: ' + what) }; await wait(100) } return ((Date.now() - t) / 1000).toFixed(1) + 's' }
 async function game(srv, mode = 'gara') {
   const A = await phone(browser, srv, 'Tommi', 0)
   await A.click('[data-a=create]'); await A.waitForSelector('.net.on')

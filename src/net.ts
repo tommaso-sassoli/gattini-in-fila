@@ -20,14 +20,14 @@ export class Net {
   private queue: Promise<unknown> = Promise.resolve()
   private timer = 0
   private lastCheck = Date.now()
-  private constructor(private key: CryptoKey, private topic: string, private on: { message(e: Envelope): void; status(): void; ready(): void }) {}
+  private constructor(private key: CryptoKey, private topic: string, private me: string, private on: { message(e: Envelope): void; status(): void; ready(): void }) {}
 
-  static async open(secret: string, message: (e: Envelope) => void, status: () => void, ready: () => void) {
+  static async open(secret: string, me: string, message: (e: Envelope) => void, status: () => void, ready: () => void) {
     const raw = unb64(secret)
     const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt'])
     const label = new Uint8Array([...new TextEncoder().encode('gattini-in-fila:'), ...raw])
     const topic = 'gattini/' + b64(new Uint8Array(await crypto.subtle.digest('SHA-256', label))).slice(0, 24)
-    const net = new Net(key, topic, { message, status, ready })
+    const net = new Net(key, topic, me, { message, status, ready })
     let brokers = DEFAULT_BROKERS
     try { const own = JSON.parse(localStorage.getItem('gattini.brokers') ?? 'null'); if (Array.isArray(own) && own.length) brokers = own } catch { /* si usano quelli predefiniti */ }
     for (const url of brokers) net.links.push(net.connect(url))
@@ -43,8 +43,11 @@ export class Net {
     client.on('error', () => this.on.status())
     let inbox: Promise<unknown> = Promise.resolve()
     client.on('message', (_t, data) => {
-      link.heard = Date.now()
-      inbox = inbox.then(async () => { const e = await this.decrypt(data); if (e) this.on.message(e) }).catch(err => console.error(err))
+      inbox = inbox.then(async () => {
+        const e = await this.decrypt(data)
+        if (e?.id === this.me) link.heard = Date.now()   // solo l'eco prova che anche l'invio funziona
+        else if (e) this.on.message(e)
+      }).catch(err => console.error(err))
     })
     return link
   }

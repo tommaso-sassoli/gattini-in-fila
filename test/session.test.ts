@@ -326,6 +326,11 @@ test('coop: pesciolini finiti chiude la partita; due che sbagliano la stessa cas
   a.placeCat(x[1]); b.placeCat(x[2]); w.run(3000)
   assert.equal(b.room!.phase, 'result'); a.next(); w.run(1000); assert.equal(b.room!.phase, 'final')
 })
+test('chi esce a metà non fa aspettare gli altri 90 secondi', () => {
+  const { w, ps: [a, b, c] } = room(['a', 'b', 'c'])
+  finish(a); c.bye(); w.off.add('c'); w.run(3000); finish(b); w.run(12000); assert.equal(a.room!.phase, 'play')
+  w.run(5000); assert.deepEqual(b.room!.scores, { a: 3, b: 2, c: 0 })
+})
 test('scadenza: 90 secondi dal primo che finisce', () => {
   const { w, ps: [a, b, c] } = room(['a', 'b', 'c'])
   finish(b); w.run(60000); finish(c); w.run(25000); assert.equal(a.room!.phase, 'play'); assert.ok(a.canPlay)

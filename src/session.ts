@@ -142,7 +142,9 @@ export class Session {
     this.env.send({ id: this.pid, s: this.seq, m })
   }
   hello() { this.emit({ k: 'hello' }); this.publish(true); this.bestRtt = Infinity; this.ping() }
-  bye() { this.emit({ k: 'bye' }) }
+  /** Manda subito l'ultima mossa, se era in attesa. */
+  flush() { if (this.dirty) this.publish(true) }
+  bye() { this.flush(); this.emit({ k: 'bye' }) }
   private ping() { this.lastPing = this.env.now(); if (!this.leading) this.emit({ k: 'ping', t: this.env.now() }) }
 
   private sendRoom() { this.lastRoom = this.env.now(); this.emit({ k: 'room', room: this.room! }) }
@@ -510,9 +512,11 @@ export class Session {
     }
     const end = (x: (typeof rows)[0]) => !!(x.s?.done || x.s?.out)
     const winners = rows.filter(x => x.s?.done).sort((a, b) => a.s!.done - b.s!.done || (a.id < b.id ? -1 : 1))
-    const over = rows.every(end) || (winners.length ? now > this.deadline : rows.some(x => x.on) && rows.filter(x => x.on).every(end))
-    if (!over && !force) return null
     const lastEnd = Math.max(...rows.map(x => x.s?.done || x.s?.out || 0))
+    // Chi è scollegato ha 15 secondi per tornare, poi non si aspetta più.
+    const here = rows.filter(x => x.on)
+    const gone = here.length > 0 && here.every(end) && (!winners.length || now > lastEnd + 15000)
+    if (!rows.every(end) && !gone && !(winners.length && now > this.deadline) && !force) return null
     if (now < lastEnd + 800 && !force) return null
     const pts: Record<string, number> = {}
     winners.forEach((w, i) => { pts[w.id] = Math.max(1, r.roster.length - i) })
