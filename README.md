@@ -19,7 +19,8 @@ Va bene qualunque altro hosting statico, purché in HTTPS.
 - `src/game.ts`: regole, generatore (una sola soluzione, senza tirare a indovinare), suggerimenti.
 - `src/session.ts`: stanza, modi di gioco, punti, rientro. Ognuno pubblica la propria scheda completa, quindi i messaggi persi si recuperano da soli.
 - `src/net.ts`: tre broker MQTT pubblici usati insieme (EMQX, HiveMQ, Eclipse); messaggi cifrati con la chiave che sta nel link dopo `#`.
-- `src/main.ts`, `art.ts`, `style.css`: interfaccia e disegni.
+- `src/main.ts`, `art.ts`, `style.css`: interfaccia. `src/disegni/`: gatti, sfondo, bordi e caratteri, già pronti.
+- `grafica/`: il codice che disegna i gatti (`matita.js`) e rigenera `src/disegni/` (`node grafica/genera.mjs`). Caratteri Chelsea Market e Overlock, licenza OFL in `grafica/caratteri/`.
 
 I broker pubblici non garantiscono il servizio: ne basta uno raggiungibile da tutti, ma se sono fermi tutti e tre si può giocare solo da soli. Nella stanza, toccando "Collegato" si vede quali rispondono. Chi ha il link può entrare nella stanza: non pubblicarlo.
 

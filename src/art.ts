@@ -1,37 +1,17 @@
 import { L } from './i18n'
-// Disegni originali, tutti in SVG.
-export interface Fur { name: string; base: string; dark: string; muzzle: string; ink: string; kind: 'tigrato' | 'maschera' | 'macchie' | 'liscio' }
-export const FURS: Fur[] = [
-  { name: L('Rosso', 'Ginger'), base: '#f0964a', dark: '#c9682a', muzzle: '#fff1df', ink: '#4a2a1c', kind: 'tigrato' },
-  { name: L('Grigio', 'Gray'), base: '#9aa3b2', dark: '#667085', muzzle: '#f1f3f7', ink: '#2c3140', kind: 'tigrato' },
-  { name: L('Siamese', 'Siamese'), base: '#f3e3cd', dark: '#6b4a3c', muzzle: '#6b4a3c', ink: '#2f6fb0', kind: 'maschera' },
-  { name: L('Calico', 'Calico'), base: '#fffaf2', dark: '#e58b3f', muzzle: '#ffffff', ink: '#3b2a26', kind: 'macchie' },
-  { name: L('Nero', 'Black'), base: '#3f3b47', dark: '#29262f', muzzle: '#57525f', ink: '#ffd45c', kind: 'liscio' },
-  { name: L('Lilla', 'Lilac'), base: '#cbb4dc', dark: '#9a7bb4', muzzle: '#f7effc', ink: '#43305a', kind: 'liscio' },
-]
+// Disegni originali. Icone in SVG, gatti in src/disegni.
+export const FURS = [L('Rosso', 'Ginger'), L('Grigio', 'Gray'), L('Siamese', 'Siamese'), L('Calico', 'Calico'), L('Nero', 'Black'), L('Lilla', 'Lilac')].map(name => ({ name }))
 export type Mood = 'ok' | 'felice' | 'ko'
+const known = (fur: number) => FURS[fur] ? fur : 0
+// I gatti sono immagini preparate da grafica/genera.mjs; stanno nel CSS una volta sola.
+/** Solo il muso: griglia, avatar, pulsanti. */
+export const cat = (fur: number, mood: Mood = 'ok') => `<u class="g g${known(fur)}${mood}" aria-hidden="true"></u>`
+/** Figura intera, per le schermate grandi. */
+export const figure = (fur: number, mood: Mood = 'ok') => `<u class="g f${known(fur)}${mood}" aria-hidden="true"></u>`
 
-export function cat(fur: number, mood: Mood = 'ok'): string {
-  const f = FURS[fur] ?? FURS[0]
-  const head = 'M14 14 Q17 7 24 12 L39 24 Q50 21 61 24 L76 12 Q83 7 86 14 L90 46 Q92 88 50 90 Q8 88 10 46 Z'
-  const coat = {
-    tigrato: `<path d="M50 23v14M39 25l3 11M61 25l-3 11M11 56l12 2M12 67l11-1M89 56l-12 2M88 67l-11-1" stroke="${f.dark}" stroke-width="5" stroke-linecap="round" fill="none"/>`,
-    maschera: `<path d="M14 14Q17 7 24 12L38 24 12 40ZM86 14Q83 7 76 12L62 24 88 40Z" fill="${f.dark}"/><ellipse cx="50" cy="64" rx="25" ry="22" fill="${f.dark}" opacity=".85"/>`,
-    macchie: `<path d="M14 14Q17 7 24 12L39 24Q46 40 30 48 18 52 10 46Z" fill="${f.dark}"/><path d="M86 14Q83 7 76 12L61 24Q62 36 74 40L89 38Z" fill="#4b403f"/>`,
-    liscio: '',
-  }[f.kind]
-  const eyes = mood === 'felice'
-    ? `<path d="M26 53q7-10 14 0M60 53q7-10 14 0" stroke="${f.ink}" stroke-width="5" stroke-linecap="round" fill="none"/>`
-    : mood === 'ko'
-      ? `<path d="M27 46l12 10M39 46L27 56M61 46l12 10M73 46L61 56" stroke="${f.ink}" stroke-width="5" stroke-linecap="round"/>`
-      : `<circle cx="33" cy="51" r="7.5" fill="${f.ink}"/><circle cx="67" cy="51" r="7.5" fill="${f.ink}"/><circle cx="35.5" cy="48.5" r="2.5" fill="#fff"/><circle cx="69.500" cy="48.5" r="2.5" fill="#fff"/>`
-  const line = f.kind === 'maschera' ? '#f3e3cd' : f.kind === 'liscio' && fur === 4 ? '#efe9f5' : '#4a2f2b'
-  return `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="${head}" fill="${f.base}"/><path d="M20 20l12 9-12 12ZM80 20l-12 9 12 12Z" fill="#f4a3a8" opacity=".75"/>${coat}${f.kind === 'maschera' ? '' : `<ellipse cx="50" cy="70" rx="19" ry="13" fill="${f.muzzle}"/>`}${eyes}<path d="M45 61h10l-5 6Z" fill="#ee7f8b"/><path d="M50 67q-1 8-9 6M50 67q1 8 9 6" stroke="${line}" stroke-width="3" stroke-linecap="round" fill="none"/></svg>`
-}
-
-export const earShape = (color: string) => `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M14 14Q17 7 24 12L39 24Q50 21 61 24L76 12Q83 7 86 14L90 46Q92 88 50 90Q8 88 10 46Z" fill="${color}"/></svg>`
-export const cross = `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M30 30L70 70M70 30L30 70" stroke="#fff" stroke-width="17" stroke-linecap="round"/></svg>`
-export const fish = (on: boolean) => `<svg viewBox="0 0 100 60" aria-hidden="true"><path d="M66 30Q84 6 95 9 88 30 95 51 84 54 66 30Z" fill="${on ? '#e08a1c' : '#d9cdc6'}"/><ellipse cx="40" cy="30" rx="35" ry="22" fill="${on ? '#f7b733' : '#e6dcd6'}"/><path d="M46 16q10 14 0 28" stroke="${on ? '#e08a1c' : '#d3c6be'}" stroke-width="4" fill="none" stroke-linecap="round"/><circle cx="23" cy="25" r="4" fill="${on ? '#5b3420' : '#b9aaa2'}"/></svg>`
+export const earShape = (color: string) => `<svg viewBox="16 12 190 146" aria-hidden="true"><path d="M58 74C46 62 39 46 40 31C41 24 47 23 53 25C67 29 80 36 88 45C98 36 130 32 150 45C151 31 161 22 172 18C178 16 182 19 183 24C185 39 182 55 175 68C179 78 184 88 198 96C191 99 187 100 184 101C188 107 191 111 197 116C187 118 179 121 173 127C164 139 148 148 128 149C104 150 80 143 66 129C56 130 45 129 33 125C41 121 46 118 49 114C40 113 32 110 24 104C38 101 48 93 54 78Z" fill="${color}"/></svg>`
+export const cross = `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M31 30L69 71M70 29L30 70" stroke="#2c2226" stroke-width="23" stroke-linecap="round" opacity=".55"/><path d="M31 30L69 71M70 29L30 70" stroke="#fff3d6" stroke-width="14" stroke-linecap="round"/></svg>`
+export const fish = (on: boolean) => `<svg viewBox="0 0 100 60" aria-hidden="true"><path d="M66 30Q84 6 95 9 88 30 95 51 84 54 66 30Z" fill="${on ? '#e08a1c' : '#a3967c'}"/><ellipse cx="40" cy="30" rx="35" ry="22" fill="${on ? '#f7b733' : '#bfb294'}"/><path d="M46 16q10 14 0 28" stroke="${on ? '#e08a1c' : '#a3967c'}" stroke-width="4" fill="none" stroke-linecap="round"/><circle cx="23" cy="25" r="4" fill="${on ? '#5b3420' : '#8c7f66'}"/></svg>`
 
 const ic = (d: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`
 export const icons = {

@@ -5,7 +5,7 @@ if (process.argv.includes('--test')) {
 } else {
   // Un solo file, senza dipendenze esterne: si può caricare su qualunque hosting statico.
   const r = await build({ entryPoints: ['src/main.ts'], bundle: true, minify: true, write: false, format: 'iife', target: 'safari15', platform: 'browser', loader: { '.css': 'text' } })
-  const css = (await build({ entryPoints: ['src/style.css'], minify: true, write: false })).outputFiles[0].text
+  const css = (await build({ entryPoints: ['src/style.css'], bundle: true, minify: true, write: false, loader: { '.webp': 'dataurl', '.svg': 'dataurl', '.woff2': 'dataurl' } })).outputFiles[0].text
   const js = r.outputFiles[0].text.replace(/<\/script/g, '<\\/script')
   mkdirSync('dist', { recursive: true })
   cpSync('public', 'dist', { recursive: true })   // icona per la schermata Home; il gioco funziona anche senza

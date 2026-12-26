@@ -2,7 +2,7 @@ import { readSave, saveLink, type Save } from './salva'
 import './polyfill'
 import { feedback, hapticPad, play, sleep, unlock } from './sound'
 import { L, lang } from './i18n'
-import { cat, cross, earShape, fish, FURS, icons } from './art'
+import { cat, cross, earShape, figure, fish, FURS, icons } from './art'
 import { COLOR_NAMES, type Step } from './game'
 import { Net, newSecret, validSecret } from './net'
 import { cleanBonus, Session, type Diff, type Env, type Mode, type Power, type Snap } from './session'
@@ -180,7 +180,7 @@ for (const t of ['touchend', 'pointerup', 'click', 'keydown']) document.addEvent
 const soundSwitch = () => `<button class="sw" role="switch" data-a="sound" aria-checked="${sound}"><i></i><span><b>${L('Suoni e vibrazione', 'Sound and vibration')}</b></span></button>`
 function homeHtml() {
   const guest = linkSecret(), last = !guest && validSecret(store.get('last') ?? ''), done = dailyTime(), lead = guest || last
-  return `<div class="hero"><span>${cat(0, 'felice')}</span><span>${cat(1)}</span><span>${cat(3)}</span></div>
+  return `<div class="hero"><span>${figure(0)}</span><span>${figure(3, 'felice')}</span><span>${figure(1)}</span></div>
   <h1>${TITLE}</h1><p>${guest ? L('Ti hanno invitato in una stanza. Scegli nome e gatto, poi entra.', 'You are invited to a room. Pick a name and a cat, then join.') : L('Un rompicapo di gatti da giocare insieme, ognuno dal suo telefono.', 'A cat puzzle to play together, each on your own phone.')}</p>${found ? saveHtml() : ''}
   <h2><label for="name">${L('Come ti chiami?', 'What is your name?')}</label></h2><input class="field" id="name" maxlength="14" autocomplete="given-name" value="${esc(profile.name)}">
   <h2>${L('Il tuo gatto', 'Your cat')}</h2><div class="furs">${FURS.map((f, i) => `<button data-a="fur" data-v="${i}" aria-label="${f.name}" aria-pressed="${i === profile.fur}">${cat(i)}</button>`).join('')}</div>
@@ -218,7 +218,7 @@ function draw() {
     if (want === 'final' && screen.startsWith('play')) play('finale')
     screen = want; flash.until = 0; $('toast')!.className = ''; tip = null; aim = -1; stroke.on = false; tap.c = -1; peek = false; tool = 'x'
     app.className = (r?.mode === 'solo' ? 'solo ' : '') + (want.startsWith('play') ? 'play' : '')
-    app.innerHTML = want === 'home' ? homeHtml() : want === 'wait' ? `<div class="top"><button class="round" data-a="leave" aria-label="${L('Esci', 'Leave')}">${icons.back}</button><button id="net" data-a="net"></button></div><div class="hero"><span>${cat(profile.fur)}</span></div><h1>${L('Cerco la stanza', 'Looking for the room')}</h1><p id="waitmsg"></p>` : want === 'lobby' ? lobbyHtml : want === 'final' ? '<div id="final"></div>' : playHtml
+    app.innerHTML = want === 'home' ? homeHtml() : want === 'wait' ? `<div class="top"><button class="round" data-a="leave" aria-label="${L('Esci', 'Leave')}">${icons.back}</button><button id="net" data-a="net"></button></div><div class="hero"><span>${figure(profile.fur)}</span></div><h1>${L('Cerco la stanza', 'Looking for the room')}</h1><p id="waitmsg"></p>` : want === 'lobby' ? lobbyHtml : want === 'final' ? '<div id="final"></div>' : playHtml
     if (want.startsWith('play')) buildBoard()
     scrollTo(0, 0)
     app.classList.remove('nuovo'); void app.offsetWidth; app.classList.add('nuovo')
@@ -468,7 +468,7 @@ function drawFinal() {
   const winners = rank.filter(x => pos(x[1]) === 1), low = rank.at(-1)![1], losers = rank.filter(x => x[1] === low)
   const nm = (id: string) => esc(s.who(id).name)
   let html: string
-  if (r.mode === 'coop') html = `<div class="hero">${rank.map(([id]) => `<span>${cat(s.who(id).fur, r.passed ? 'felice' : 'ko')}</span>`).join('')}</div><h1>${r.passed === r.rounds ? L('Tutti i livelli superati!', 'All levels cleared!') : passedText(r.passed, r.rounds)}</h1><p>${r.passed === r.rounds ? L('Provate la difficoltà più alta.', 'Try a harder difficulty.') : L('I pesciolini erano in comune: la colpa è di tutti.', 'You shared the fish, so you share the blame.')}</p>`
+  if (r.mode === 'coop') html = `<div class="hero">${rank.map(([id]) => `<span>${figure(s.who(id).fur, r.passed ? 'felice' : 'ko')}</span>`).join('')}</div><h1>${r.passed === r.rounds ? L('Tutti i livelli superati!', 'All levels cleared!') : passedText(r.passed, r.rounds)}</h1><p>${r.passed === r.rounds ? L('Provate la difficoltà più alta.', 'Try a harder difficulty.') : L('I pesciolini erano in comune: la colpa è di tutti.', 'You shared the fish, so you share the blame.')}</p>`
   else {
     const show = rank.slice(0, 3), order = show.length === 3 ? [show[1], show[0], show[2]] : show
     html = `<h1>${winners.length > 1 ? L(`Parità tra ${winners.map(x => nm(x[0])).join(' e ')}`, `Tie between ${winners.map(x => nm(x[0])).join(' and ')}`) : winners[0][0] === pid ? L('Hai vinto tu!', 'You win!') : L(`Ha vinto ${nm(winners[0][0])}`, `${nm(winners[0][0])} wins!`)}</h1>
