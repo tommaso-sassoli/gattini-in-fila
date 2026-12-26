@@ -1,4 +1,5 @@
 import { build } from 'esbuild'
+import { createHash } from 'node:crypto'
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 if (process.argv.includes('--test')) {
   await build({ entryPoints: ['test/session.test.ts'], bundle: true, platform: 'node', format: 'esm', outdir: 'test/out', outExtension: { '.js': '.test.mjs' }, entryNames: 'session' })
@@ -9,7 +10,10 @@ if (process.argv.includes('--test')) {
   const js = r.outputFiles[0].text.replace(/<\/script/g, '<\\/script')
   mkdirSync('dist', { recursive: true })
   cpSync('public', 'dist', { recursive: true })   // icona per la schermata Home; il gioco funziona anche senza
-  const html = readFileSync('src/index.html', 'utf8').replace('/*CSS*/', () => css).replace('/*JS*/', () => js)
+  const page = readFileSync('src/index.html', 'utf8').replace('/*CSS*/', () => css).replace('/*JS*/', () => js)
+  // La versione è l'impronta della pagina: chi ha in memoria quella vecchia se ne accorge e si aggiorna.
+  const version = createHash('sha256').update(page).digest('hex').slice(0, 12), html = page.replaceAll('VERSIONE_PAGINA', version)
+  writeFileSync('dist/versione.txt', version)
   writeFileSync('dist/index.html', html)
   console.log('dist/index.html', (html.length / 1024).toFixed(0) + ' KB')
 }

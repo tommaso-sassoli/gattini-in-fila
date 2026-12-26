@@ -1,5 +1,6 @@
 import { readSave, saveLink, type Save } from './salva'
 import './polyfill'
+import { update } from './aggiorna'
 import { feedback, hapticPad, play, prepare, sleep, unlock } from './sound'
 import { L, lang } from './i18n'
 import { cat, cross, earShape, figure, fish, FURS, icons } from './art'
@@ -562,3 +563,6 @@ if (linkSecret() && profile.name && store.get('room.' + linkSecret())) enter(lin
 else if (!offerSave(location.hash)) {
   if (location.hash.startsWith('#salva=')) { closeSave(); toast(L('Il link di salvataggio è incompleto: copialo di nuovo per intero', 'The save link is incomplete: copy it again in full')) } else draw()
 }
+const freeToUpdate = () => !S && !net && !(document.activeElement instanceof HTMLInputElement)
+void update(freeToUpdate)
+document.addEventListener('visibilitychange', () => { if (!document.hidden) void update(freeToUpdate) })

@@ -29,22 +29,32 @@ def fusa(dur, v):   # 25 colpetti di gola al secondo, un po' irregolari, con il 
     x = filtro(x, 90, 520, 2)[:n] + .25 * filtro(x, 500, 1500, 1)[:n]; s = np.linspace(0, dur, n)
     return picco(x * (.55 + .45 * np.sin(2 * np.pi * s / 1.3 - .9)) * np.minimum(1, s / .15) * np.minimum(1, (dur - s) / .45), v)
 def miao(f, a, b): x = leggi('gatto-' + f); return busta(filtro(x[int(a * SR):int(b * SR)], 250, 1000 if '214759' in f else 1900, 2), b - a, .05, .35)
-V, M, B, Z = 'vibraphone', 'marimba', 'acoustic_bass', 'pizzicato_strings'
-# X: due sfregamenti leggeri di matita, uno per segno. Un solo suono, sempre uguale. Toglierla: uno sfregamento solo, più basso.
-def tratto(dur, a, b, v, punta=.35):   # il soffio sale in fretta e si spegne piano
-    n = int(dur * SR); t = np.linspace(0, 1, n); e = np.where(t < punta, np.sin(np.pi / 2 * t / punta) ** 2, np.cos(np.pi / 2 * (t - punta) / (1 - punta)) ** 1.5)
-    grana = 1 + .35 * filtro(R.standard_normal(n), 60, 260)[:n] / .1   # la carta non è liscia
-    return picco(filtro(R.standard_normal(n), a, b, 1)[:n] * e * np.clip(grana, .5, 1.5), v)
-colpetto = lambda v: picco(busta(filtro(R.standard_normal(int(.02 * SR)), 300, 1300), .014, .002, .8), v)
-def leggero(nome, x, v):
-    x = picco(x, v); subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '1', '-i', '-', '-b:a', '80k', '-map_metadata', '-1', str(OUT / (nome + '.mp3'))], input=np.r_[x, np.zeros(400)].astype('f4').tobytes(), check=True)
-leggero('x', mescola((0, tratto(.05, 2600, 9500, .75)), (.016, colpetto(.28)), (.048, tratto(.078, 2800, 10500, 1))), .2)
-leggero('togli', mescola((0, tratto(.09, 1500, 6000, 1, .5)),), .15)
+B, G = 'acoustic_bass', 'acoustic_guitar_nylon'
+# Niente marimba, vibrafono o altri suoni "da xilofono": solo fruscii, colpetti sordi, gatti e, per la vittoria, chitarra e contrabbasso.
+def fascia(dur, a, b, punti):   # rumore in una fascia, con il volume che segue i punti (millesimi di secondo, valore efficace)
+    n = int(dur * SR); x = filtro(R.standard_normal(n), a, b, 3)[:n]; x /= np.sqrt(np.mean(x ** 2)); t, v = zip(*punti)
+    return x * np.interp(np.arange(n) / SR * 1000, t, v)
+# X: un segno (soffio e colpetto sordo della punta), poi il secondo segno più arioso, con sotto il corpo della mano sul foglio.
+def segno():
+    d = .16
+    return (fascia(d, 6000, 10500, [(0, 0), (4, 50), (25, 75), (42, 62), (52, 25), (64, 30), (76, 135), (100, 155), (122, 120), (138, 35), (152, 0)])
+          + fascia(d, 2500, 6000, [(0, 0), (4, 22), (22, 30), (34, 58), (46, 25), (62, 20), (76, 78), (100, 90), (122, 65), (138, 20), (152, 0)])
+          + fascia(d, 11000, 15500, [(0, 0), (60, 6), (76, 62), (105, 85), (125, 65), (138, 20), (150, 0)])
+          + fascia(d, 800, 2500, [(0, 0), (4, 12), (25, 25), (31, 150), (36, 170), (43, 35), (60, 22), (100, 30), (125, 24), (150, 0)])
+          + fascia(d, 150, 800, [(0, 0), (8, 28), (26, 60), (33, 210), (44, 185), (56, 100), (75, 50), (110, 80), (128, 65), (155, 0)])
+          + fascia(d, 60, 150, [(0, 0), (20, 60), (34, 150), (60, 170), (100, 130), (125, 130), (158, 0)]))
+def tonfo(v, dur=.09, b=620): return picco(filtro(R.standard_normal(int(dur * SR)) * np.exp(-np.linspace(0, 7, int(dur * SR))), 170, b, 2)[:int(dur * SR)], v)   # dito su un cuscino
+def soffio(dur, a, b, v): n = int(dur * SR); return picco(filtro(R.standard_normal(n), a, b, 1)[:n] * np.sin(np.pi * np.linspace(0, 1, n) ** .7) ** 2, v)
+def secco(nome, x, v):
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '1', '-i', '-', '-b:a', '96k', '-map_metadata', '-1', str(OUT / (nome + '.mp3'))], input=np.r_[picco(x, v), np.zeros(400)].astype('f4').tobytes(), check=True)
+secco('x', segno(), .2)
+secco('togli', mescola((0, soffio(.1, 1800, 7000, 1)), (.01, tonfo(.5, .06))), .13)
 for i, (f, a, b) in enumerate([('2-110010-A', 0, .56), ('5-214759-B', 2.36, 3.17), ('5-256452-A', 0, .8)]): salva(f'miao{i + 1}', stanza(miao(f, a, b), .2, .4), .34)
-salva('gatto', stanza(mescola((0, nota(M, 'F4', .16, .7, 1500)), (.03, nota(V, 'F4', 1.1, .45)), (.1, nota(V, 'C5', 1.1, .3)), (.12, fusa(1.1, .5))), .18), .42)
-salva('errore', stanza(mescola((0, nota(Z, 'F4', .26, 1, 1500)), (.17, picco(filtro(nota(Z, 'Db4', .45, 1, 1500), 420), .9)), (.17, nota(B, 'C3', .5, .3, 1400))), .15), .46)
-salva('conto', stanza(nota(M, 'C5', .16, 1, 1700), .14, .25), .36)
-salva('via', stanza(mescola((0, nota(V, 'F4', 1.1, .7)), (.05, nota(V, 'C5', 1.1, .5))), .2), .4)
-salva('dispetto', stanza(mescola((0, nota(Z, 'F4', .22, .8, 1900)), (.13, nota(Z, 'Db4', .22, .8, 1700)), (.27, nota(Z, 'A3', .4, .8, 1500)), (.42, picco(miao('2-110010-A', 0, .56), .4))), .16), .42)
-salva('risolto', stanza(mescola(*[(i * .13, nota(V, k, 1.5, .62)) for i, k in enumerate(['F4', 'A4', 'C5', 'F5'])], (0, nota(B, 'F2', 1.2, .6, 1000)), (.62, nota(V, 'A5', 1.7, .3, 2200)), (.5, fusa(1.9, .6))), .22, .5), .5)
-salva('finale', stanza(mescola(*[(t, nota(B, k, .7, .7, 1000)) for t, k in [(0, 'F2'), (.4, 'D2'), (.8, 'Bb1'), (1.2, 'C2'), (1.6, 'F2')]], *[(t, nota(V, k, 1.3, .55)) for t, k in [(.2, 'A4'), (.4, 'C5'), (.67, 'D5'), (.8, 'F5'), (1.2, 'D5'), (1.47, 'C5'), (1.6, 'F5'), (1.6, 'A4')]], (1.8, picco(miao('2-110010-A', 0, .56), .3)), (1.7, fusa(1.7, .45))), .22, .5), .52)
+salva('gatto', stanza(mescola((0, tonfo(.6)), (.05, fusa(1.2, .8))), .12, .2), .34)
+salva('errore', stanza(mescola((0, tonfo(1, .11, 520)), (.15, tonfo(.85, .14, 420))), .12, .2), .46)
+salva('conto', stanza(tonfo(1, .08, 900), .1, .2), .34)
+salva('via', stanza(mescola((0, soffio(.34, 900, 6000, .8)), (.2, tonfo(.7, .1, 800))), .14, .25), .3)
+salva('dispetto', stanza(mescola((0, soffio(.16, 900, 6000, .5)), (.15, soffio(.2, 700, 4500, .5)), (.32, picco(miao('2-110010-A', 0, .56), .9))), .16), .36)
+def corda(k, dur, v): return picco(busta(filtro(leggi(f'{G}-{k}'), 90, 2200), dur, .006, .8), v)
+salva('risolto', stanza(mescola(*[(i * .15, corda(k, 1.7, .6)) for i, k in enumerate(['F3', 'A3', 'C4', 'F4'])], (0, nota(B, 'F2', 1.2, .5, 900)), (.5, fusa(1.9, .75))), .2, .5), .48)
+salva('finale', stanza(mescola(*[(t, nota(B, k, .7, .6, 900)) for t, k in [(0, 'F2'), (.4, 'D2'), (.8, 'Bb1'), (1.2, 'C2'), (1.6, 'F2')]], *[(t, corda(k, 1.3, .5)) for t, k in [(.2, 'A3'), (.4, 'C4'), (.67, 'D4'), (.8, 'F4'), (1.2, 'D4'), (1.47, 'C4'), (1.6, 'A3'), (1.6, 'F4')]], (1.9, picco(miao('2-110010-A', 0, .56), .3)), (1.7, fusa(1.7, .6))), .2, .5), .5)
