@@ -43,7 +43,7 @@ export function prepare() {
   try {
     const off = new OfflineAudioContext(1, 1, 44100)
     for (const k of Object.keys(FILES) as Take[]) off.decodeAudioData(FILES[k].slice().buffer as ArrayBuffer, b => {
-      const d = b.getChannelData(0); let i = 0; while (i < d.length && Math.abs(d[i]) < .003) i++
+      const d = b.getChannelData(0); let i = 0; while (i < d.length && Math.abs(d[i]) < .001) i++
       takes[k] = { b, from: Math.max(0, i / b.sampleRate - .002) }
     }, () => {})
   } catch { /* audio non disponibile */ }
@@ -105,9 +105,16 @@ function buzz(...ms: number[]) {
   else { tick(); rest(ms) }
 }
 
+/** Segni messi uno dietro l'altro: ognuno un po' più piano, fino a un terzo. Dopo una pausa si riparte. */
+let lastMark = 0, row = 0
+function again() {
+  const t = performance.now(); row = t - lastMark < 700 ? row + 1 : 0; lastMark = t
+  return Math.max(.35, .85 ** row)
+}
+
 const SOUNDS = {
-  x: () => { take('x', 0, 1, 0); buzz(10) },
-  togli: () => { take('togli', 0, 1, 0); buzz(10) },
+  x: () => { take('x', 0, again(), 0); buzz(10) },
+  togli: () => { take('togli', 0, again(), 0); buzz(10) },
   gatto: () => { take('gatto', 0, 1, .012); take(oneOf('miao', ['miao1', 'miao2', 'miao3']), .1, .8, .05); buzz(12) },
   errore: () => { take('errore'); buzz(12, 70, 12) },
   via: () => take('via', 0, 1, 0),

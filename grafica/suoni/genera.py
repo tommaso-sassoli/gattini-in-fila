@@ -34,21 +34,18 @@ B, G = 'acoustic_bass', 'acoustic_guitar_nylon'
 def fascia(dur, a, b, punti):   # rumore in una fascia, con il volume che segue i punti (millesimi di secondo, valore efficace)
     n = int(dur * SR); x = filtro(R.standard_normal(n), a, b, 3)[:n]; x /= np.sqrt(np.mean(x ** 2)); t, v = zip(*punti)
     return x * np.interp(np.arange(n) / SR * 1000, t, v)
-# X: un segno (soffio e colpetto sordo della punta), poi il secondo segno più arioso, con sotto il corpo della mano sul foglio.
+# X: solo un soffio, come un polpastrello sulla carta. Nessun colpo e nessun attacco netto: si ripete decine di volte e non deve stancare.
 def segno():
-    d = .16
-    return (fascia(d, 6000, 10500, [(0, 0), (4, 50), (25, 75), (42, 62), (52, 25), (64, 30), (76, 135), (100, 155), (122, 120), (138, 35), (152, 0)])
-          + fascia(d, 2500, 6000, [(0, 0), (4, 22), (22, 30), (34, 58), (46, 25), (62, 20), (76, 78), (100, 90), (122, 65), (138, 20), (152, 0)])
-          + fascia(d, 11000, 15500, [(0, 0), (60, 6), (76, 62), (105, 85), (125, 65), (138, 20), (150, 0)])
-          + fascia(d, 800, 2500, [(0, 0), (4, 12), (25, 25), (31, 150), (36, 170), (43, 35), (60, 22), (100, 30), (125, 24), (150, 0)])
-          + fascia(d, 150, 800, [(0, 0), (8, 28), (26, 60), (33, 210), (44, 185), (56, 100), (75, 50), (110, 80), (128, 65), (155, 0)])
-          + fascia(d, 60, 150, [(0, 0), (20, 60), (34, 150), (60, 170), (100, 130), (125, 130), (158, 0)]))
+    d = .12
+    return (fascia(d, 1200, 3200, [(0, 0), (18, 60), (40, 100), (70, 55), (115, 0)])
+          + fascia(d, 3200, 6500, [(0, 0), (22, 45), (45, 70), (75, 30), (110, 0)])
+          + fascia(d, 350, 1200, [(0, 0), (25, 40), (50, 55), (85, 25), (118, 0)]))
 def tonfo(v, dur=.09, b=620): return picco(filtro(R.standard_normal(int(dur * SR)) * np.exp(-np.linspace(0, 7, int(dur * SR))), 170, b, 2)[:int(dur * SR)], v)   # dito su un cuscino
 def soffio(dur, a, b, v): n = int(dur * SR); return picco(filtro(R.standard_normal(n), a, b, 1)[:n] * np.sin(np.pi * np.linspace(0, 1, n) ** .7) ** 2, v)
 def secco(nome, x, v):
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '1', '-i', '-', '-b:a', '96k', '-map_metadata', '-1', str(OUT / (nome + '.mp3'))], input=np.r_[picco(x, v), np.zeros(400)].astype('f4').tobytes(), check=True)
-secco('x', segno(), .2)
-secco('togli', mescola((0, soffio(.1, 1800, 7000, 1)), (.01, tonfo(.5, .06))), .13)
+secco('x', segno(), .07)
+secco('togli', soffio(.1, 900, 3600, 1), .055)
 for i, (f, a, b) in enumerate([('2-110010-A', 0, .56), ('5-214759-B', 2.36, 3.17), ('5-256452-A', 0, .8)]): salva(f'miao{i + 1}', stanza(miao(f, a, b), .2, .4), .34)
 salva('gatto', stanza(mescola((0, tonfo(.6)), (.05, fusa(1.2, .8))), .12, .2), .34)
 salva('errore', stanza(mescola((0, tonfo(1, .11, 520)), (.15, tonfo(.85, .14, 420))), .12, .2), .46)
