@@ -9,7 +9,7 @@ await p.addInitScript(() => {
   Object.defineProperty(HTMLInputElement.prototype, 'switch', { get() { return true } })
   Object.defineProperty(Navigator.prototype, 'audioSession', { value: { type: 'auto' } })
   window.L = []
-  const o = OscillatorNode.prototype.start; OscillatorNode.prototype.start = function (t) { L.push('n:' + this.context.state); return o.call(this, t) }
+  const o = AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start = function (...t) { L.push('n:' + this.context.state); return o.call(this, ...t) }
   document.addEventListener('change', e => { if (e.target.closest('.pad')) L.push('TOCCO') }, true)
   const c = HTMLLabelElement.prototype.click; HTMLLabelElement.prototype.click = function () { L.push('finto'); return c.call(this) }
 })

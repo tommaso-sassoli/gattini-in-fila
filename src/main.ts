@@ -1,6 +1,6 @@
 import { readSave, saveLink, type Save } from './salva'
 import './polyfill'
-import { feedback, hapticPad, play, sleep, unlock } from './sound'
+import { feedback, hapticPad, play, prepare, sleep, unlock } from './sound'
 import { L, lang } from './i18n'
 import { cat, cross, earShape, figure, fish, FURS, icons } from './art'
 import { COLOR_NAMES, type Step } from './game'
@@ -174,7 +174,7 @@ const helpRules = `<ul class="rules">${L(
 const passedText = (k: number, of: number) => L(`${k} ${k === 1 ? 'livello superato' : 'livelli superati'} su ${of}`, `${k} of ${of} levels cleared`)
 
 let sound = store.get('sound') !== '0'
-feedback(sound)
+feedback(sound); prepare()
 function setSound(v: boolean) { sound = v; store.set('sound', v ? '1' : '0'); feedback(v); unlock() }
 for (const t of ['touchend', 'pointerup', 'click', 'keydown']) document.addEventListener(t, unlock, true)
 const soundSwitch = () => `<button class="sw" role="switch" data-a="sound" aria-checked="${sound}"><i></i><span><b>${L('Suoni e vibrazione', 'Sound and vibration')}</b></span></button>`
