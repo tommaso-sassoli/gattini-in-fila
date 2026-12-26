@@ -22,8 +22,6 @@ def nota(s, k, dur, v, alto=2600): return picco(busta(filtro(leggi(f'{s}-{k}'), 
 def salva(nome, x, v):
     x = picco(filtro(x, 45, 9000, 1), v); fine = len(x) - int(np.argmax(np.abs(x[::-1]) > .002)); x = x[:fine]; c = min(len(x), int(.02 * SR)); x[-c:] *= np.linspace(1, 0, c)
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '1', '-i', '-', '-b:a', '56k', '-map_metadata', '-1', str(OUT / (nome + '.mp3'))], input=x.astype('f4').tobytes(), check=True)
-def soffio(dur, a, b, v):   # polpastrello sulla carta
-    n = int(dur * SR); return picco(filtro(R.standard_normal(n) * np.sin(np.linspace(0, np.pi, n)) ** 2, a, b), v)
 def fusa(dur, v):   # 25 colpetti di gola al secondo, un po' irregolari, con il respiro che va e viene
     n = int(dur * SR); x = np.zeros(n + SR); t = 0.
     while t < dur:
@@ -32,9 +30,16 @@ def fusa(dur, v):   # 25 colpetti di gola al secondo, un po' irregolari, con il 
     return picco(x * (.55 + .45 * np.sin(2 * np.pi * s / 1.3 - .9)) * np.minimum(1, s / .15) * np.minimum(1, (dur - s) / .45), v)
 def miao(f, a, b): x = leggi('gatto-' + f); return busta(filtro(x[int(a * SR):int(b * SR)], 250, 1000 if '214759' in f else 1900, 2), b - a, .05, .35)
 V, M, B, Z = 'vibraphone', 'marimba', 'acoustic_bass', 'pizzicato_strings'
-# X: tocco di legno smorzato, quattro varianti perché non si ripeta mai uguale
-for i, k in enumerate(['F4', 'A4', 'C5', 'D5']): salva(f'x{i + 1}', stanza(mescola((0, nota(M, k, .13, 1, 1700)), (0, soffio(.022, 500, 2600, .22))), .12, .2), .42)
-for i, k in enumerate(['A4', 'F4']): salva(f'togli{i + 1}', stanza(mescola((0, soffio(.11, 500, 2600, .6)), (.05, nota(M, k, .1, .45, 1100))), .12, .2), .3)
+# X: due sfregamenti leggeri di matita, uno per segno. Un solo suono, sempre uguale. Toglierla: uno sfregamento solo, più basso.
+def tratto(dur, a, b, v, punta=.35):   # il soffio sale in fretta e si spegne piano
+    n = int(dur * SR); t = np.linspace(0, 1, n); e = np.where(t < punta, np.sin(np.pi / 2 * t / punta) ** 2, np.cos(np.pi / 2 * (t - punta) / (1 - punta)) ** 1.5)
+    grana = 1 + .35 * filtro(R.standard_normal(n), 60, 260)[:n] / .1   # la carta non è liscia
+    return picco(filtro(R.standard_normal(n), a, b, 1)[:n] * e * np.clip(grana, .5, 1.5), v)
+colpetto = lambda v: picco(busta(filtro(R.standard_normal(int(.02 * SR)), 300, 1300), .014, .002, .8), v)
+def leggero(nome, x, v):
+    x = picco(x, v); subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '1', '-i', '-', '-b:a', '80k', '-map_metadata', '-1', str(OUT / (nome + '.mp3'))], input=np.r_[x, np.zeros(400)].astype('f4').tobytes(), check=True)
+leggero('x', mescola((0, tratto(.05, 2600, 9500, .75)), (.016, colpetto(.28)), (.048, tratto(.078, 2800, 10500, 1))), .2)
+leggero('togli', mescola((0, tratto(.09, 1500, 6000, 1, .5)),), .15)
 for i, (f, a, b) in enumerate([('2-110010-A', 0, .56), ('5-214759-B', 2.36, 3.17), ('5-256452-A', 0, .8)]): salva(f'miao{i + 1}', stanza(miao(f, a, b), .2, .4), .34)
 salva('gatto', stanza(mescola((0, nota(M, 'F4', .16, .7, 1500)), (.03, nota(V, 'F4', 1.1, .45)), (.1, nota(V, 'C5', 1.1, .3)), (.12, fusa(1.1, .5))), .18), .42)
 salva('errore', stanza(mescola((0, nota(Z, 'F4', .26, 1, 1500)), (.17, picco(filtro(nota(Z, 'Db4', .45, 1, 1500), 420), .9)), (.17, nota(B, 'C3', .5, .3, 1400))), .15), .46)

@@ -312,7 +312,7 @@ function buildBoard() {
     const line = Array.from({ length: k }, (_, i) => (((a / n) | 0) + Math.round((dr * (i + 1)) / k)) * n + (a % n) + Math.round((dc * (i + 1)) / k))
     stroke.last = c; tap.c = -1
     s.setMarks(line, stroke.v, true)
-    play(stroke.v ? 'x' : 'togli')
+    play(stroke.v ? 'x' : 'togli', true)
   }
   b.onpointerup = b.onpointercancel = () => { stroke.on = false }
 }

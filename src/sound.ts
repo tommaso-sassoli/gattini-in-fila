@@ -1,10 +1,6 @@
 // Suoni (registrazioni vere, montate da grafica/suoni/genera.py) e vibrazione.
-import x1 from './suoni/x1.mp3'
-import x2 from './suoni/x2.mp3'
-import x3 from './suoni/x3.mp3'
-import x4 from './suoni/x4.mp3'
-import togli1 from './suoni/togli1.mp3'
-import togli2 from './suoni/togli2.mp3'
+import x from './suoni/x.mp3'
+import togli from './suoni/togli.mp3'
 import miao1 from './suoni/miao1.mp3'
 import miao2 from './suoni/miao2.mp3'
 import miao3 from './suoni/miao3.mp3'
@@ -28,7 +24,7 @@ export function unlock() {
       // Senza questo, su iPhone in modalità silenziosa non si sente niente.
       const session = (navigator as { audioSession?: { type: string } }).audioSession
       if (session) session.type = 'playback'
-      ctx = new AudioContext(); out = ctx.createGain(); out.gain.value = .9
+      ctx = new AudioContext(); out = ctx.createGain(); out.gain.value = .7
       // Più suoni insieme non devono gracchiare.
       const soft = ctx.createDynamicsCompressor(); soft.threshold.value = -9; soft.ratio.value = 8; soft.attack.value = .002; out.connect(soft).connect(ctx.destination)
     }
@@ -38,7 +34,7 @@ export function unlock() {
 /** In secondo piano iOS ferma l'audio e a volte non lo riprende: al ritorno se ne crea uno nuovo. */
 export function sleep() { void ctx?.close().catch(() => {}); ctx = out = null }
 
-const FILES = { x1, x2, x3, x4, togli1, togli2, miao1, miao2, miao3, gatto, errore, conto, via, dispetto, risolto, finale }
+const FILES = { x, togli, miao1, miao2, miao3, gatto, errore, conto, via, dispetto, risolto, finale }
 type Take = keyof typeof FILES
 /** Il suono pronto, e il punto in cui comincia: l'mp3 aggiunge un attimo di silenzio che si sentirebbe come ritardo. */
 const takes: Partial<Record<Take, { b: AudioBuffer; from: number }>> = {}
@@ -61,7 +57,7 @@ function take(k: Take, at = 0, vol = 1, drift = .03) {
   const t = takes[k]; if (!ctx || !out || !t) return
   const n = ctx.createBufferSource(), g = ctx.createGain()
   // Altezza e forza cambiano appena, come in un gesto vero.
-  n.buffer = t.b; n.playbackRate.value = 1 + (Math.random() * 2 - 1) * drift; g.gain.value = vol * (.88 + Math.random() * .12)
+  n.buffer = t.b; n.playbackRate.value = 1 + (Math.random() * 2 - 1) * drift; g.gain.value = vol * (drift ? .88 + Math.random() * .12 : 1)
   n.connect(g).connect(out); n.start(ctx.currentTime + at, t.from)
 }
 
@@ -101,7 +97,7 @@ export function hapticPad(board: HTMLElement) {
   })
   board.append(l)
 }
-/** Durate alternate: vibra, pausa, vibra... */
+/** Durate alternate: colpetto, pausa, colpetto... Tutti cortissimi, secchi come i tasti della tastiera: mai un ronzio. */
 function buzz(...ms: number[]) {
   if ('vibrate' in navigator) { navigator.vibrate(ms); return }
   if (!native()) return
@@ -110,17 +106,19 @@ function buzz(...ms: number[]) {
 }
 
 const SOUNDS = {
-  x: () => take(oneOf('x', ['x1', 'x2', 'x3', 'x4'])),
-  togli: () => take(oneOf('togli', ['togli1', 'togli2'])),
-  gatto: () => { take('gatto', 0, 1, .012); take(oneOf('miao', ['miao1', 'miao2', 'miao3']), .1, .8, .05); buzz(20) },
-  errore: () => { take('errore'); buzz(60, 50, 60) },
+  x: () => { take('x', 0, 1, 0); buzz(10) },
+  togli: () => { take('togli', 0, 1, 0); buzz(10) },
+  gatto: () => { take('gatto', 0, 1, .012); take(oneOf('miao', ['miao1', 'miao2', 'miao3']), .1, .8, .05); buzz(12) },
+  errore: () => { take('errore'); buzz(12, 70, 12) },
   via: () => take('via', 0, 1, 0),
   conto: () => take('conto', 0, 1, 0),
-  dispetto: () => { take('dispetto', 0, 1, .02); buzz(40, 40, 40) },
-  risolto: () => { take('risolto', .12, 1, 0); buzz(30, 70, 30, 70, 30, 90, 120) },
-  finale: () => { take('finale', 0, 1, 0); buzz(40, 80, 40, 80, 160) },
+  dispetto: () => { take('dispetto', 0, 1, .02); buzz(12, 60, 12) },
+  risolto: () => { take('risolto', .12, 1, 0); buzz(12, 90, 12, 90, 12, 110, 14) },
+  finale: () => { take('finale', 0, 1, 0); buzz(12, 100, 12, 100, 14) },
 }
-export function play(k: keyof typeof SOUNDS) {
+/** `dragging`: il dito sta scorrendo sulle caselle. Lì non arriva nessun tocco vero, quindi il colpetto si prova subito. */
+export function play(k: keyof typeof SOUNDS, dragging = false) {
   if (!on) return
+  if (dragging) { touching = false; wanted = null }
   try { SOUNDS[k]() } catch { /* il gioco non dipende dai suoni */ }
 }
