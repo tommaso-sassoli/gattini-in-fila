@@ -29,8 +29,11 @@ In gara e dispetti: tanti punti quanti i giocatori al primo, uno in meno a ogni 
 ## Lingue
 Italiano e inglese, scelta automatica dal telefono e modificabile dalla schermata iniziale. Ogni testo è scritto come `L('italiano', 'inglese')`.
 
+## Progressi
+Livello, nome e gatto restano sul telefono (`localStorage`). "Salva con un link" li mette dopo il `#` di un link (`src/salva.ts`), che si apre o si incolla altrove; prima di cambiare qualcosa il gioco chiede conferma e un livello più alto non si perde mai.
+
 ## Prove
 - `npm ci`, poi `npm test`: regole e partite simulate con ritardi, messaggi persi, orologi sbagliati e telefoni spenti.
 - `npm run build && node test/phones.mjs`: quattro stanze da tre telefoni in un browser vero, con broker locale (serve Playwright).
-- `node test/rete.mjs`: guasti di rete. `node test/vibra.mjs`: vibrazione su iPhone. `node test/inglese.mjs`: tutte le schermate in inglese.
+- `node test/rete.mjs`: guasti di rete. `node test/vibra.mjs`: vibrazione su iPhone. `node test/inglese.mjs`: tutte le schermate in inglese. `node test/salva.mjs`: link di salvataggio.
 - `node test/server.mjs`: broker e pagina locali per provare a mano.

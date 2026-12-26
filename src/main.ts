@@ -1,3 +1,4 @@
+import { readSave, saveLink, type Save } from './salva'
 import './polyfill'
 import { feedback, hapticPad, play, sleep, unlock } from './sound'
 import { L, lang } from './i18n'
@@ -130,6 +131,38 @@ async function share() {
   try { await navigator.clipboard.writeText(url); toast(L('Link copiato: mandalo a chi vuoi', 'Link copied: send it to anyone you like')) } catch { prompt(L('Copia questo link', 'Copy this link'), url) }
 }
 
+// ---------- Progressi in un link ----------
+let found: Save | null = null, foundLink = ''
+const myLevel = () => Number(store.get('level') ?? 1)
+const installed = () => matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true
+async function copy(text: string, done: string) { try { await navigator.clipboard.writeText(text); toast(done) } catch { prompt(L('Copia questo link', 'Copy this link'), text) } }
+async function shareSave() {
+  const url = saveLink(location.origin + location.pathname, { level: myLevel(), name: profile.name, fur: profile.fur, daily: dailyTime() ? [today(), dailyTime()] : undefined })
+  const text = L(`I miei progressi a Gattini in fila: livello ${myLevel()}. Tieni questo link per ritrovarli.`, `My progress in Kittens in a Row: level ${myLevel()}. Keep this link to get it back.`)
+  if (navigator.share) { try { await navigator.share({ text, url }); return } catch (e) { if ((e as Error).name === 'AbortError') return } }
+  copy(url, L('Link copiato: salvalo nelle note o in una chat', 'Link copied: message it to yourself or keep it in your notes'))
+}
+/** Il link si apre o si incolla, ma non cambia niente finché non si conferma. */
+function offerSave(text: string) {
+  const x = readSave(text)
+  if (!x) return false
+  found = x; foundLink = saveLink(location.origin + location.pathname, x)
+  screen = ''; draw()
+  return true
+}
+function closeSave() { found = null; if (location.hash.startsWith('#salva=')) history.replaceState(null, '', location.pathname + location.search); screen = ''; draw() }
+function loadSave() {
+  const x = found!
+  if (x.level > myLevel()) { store.set('level', String(x.level)); store.set('solo', '') }   // la griglia lasciata a metà era di un livello più basso
+  profile.name = x.name; store.set('name', x.name)
+  profile.fur = x.fur; store.set('fur', String(x.fur))
+  if (x.daily && !store.get('daily.' + x.daily[0])) store.set('daily.' + x.daily[0], String(x.daily[1]))
+  closeSave(); toast(L(`Fatto! Sei al livello ${myLevel()}`, `Done! You are on level ${myLevel()}`))
+}
+const saveHtml = () => { const x = found!, iphone = 'standalone' in navigator && !installed(); return `<div class="panel salva"><div class="row"><span class="av">${cat(x.fur, 'felice')}</span><div><b>${L(`Progressi di ${esc(x.name)}`, `${esc(x.name)}'s progress`)}</b><br>${L('Livello', 'Level')} ${Math.max(x.level, myLevel())}${myLevel() > x.level ? `<br><span class="muted">${L(`Il link si ferma al ${x.level}: tieni il tuo livello, che è più alto.`, `The link stops at ${x.level}: you keep your own level, which is higher.`)}</span>` : ''}</div></div>
+  <button class="btn main" data-a="load">${L('Usa questi progressi qui', 'Use this progress here')}</button><button class="btn" data-a="noload">${L('No, lascia tutto com\'è', 'No, leave everything as is')}</button>
+  ${iphone ? `<p class="muted">${L('Giochi dall\'icona nella schermata Home? Copia il link, apri il gioco da lì e incollalo in "Ho già un link".', 'Do you play from the Home Screen icon? Copy the link, open the game there and paste it under "I have a link".')}</p><button class="btn" data-a="copysave">${L('Copia il link', 'Copy the link')}</button>` : ''}</div>` }
+
 // ---------- Schermate ----------
 const rules = `<ul class="rules">${L(
   '<li><b>Un gatto</b> per ogni riga, colonna e colore.</li><li><b>I gatti non si toccano</b>, nemmeno in diagonale.</li><li><b>Un tocco</b> mette la X, <b>due tocchi</b> il gatto. Trascina per segnare più X.</li><li><b>Ogni errore</b> costa un pesciolino. Finiti quelli, sei fuori.</li><li><b>Chi non sbaglia mai</b> viene premiato: punti in più in gara, un pesciolino in più al livello dopo.</li>',
@@ -148,11 +181,13 @@ const soundSwitch = () => `<button class="sw" role="switch" data-a="sound" aria-
 function homeHtml() {
   const guest = linkSecret(), last = !guest && validSecret(store.get('last') ?? ''), done = dailyTime(), lead = guest || last
   return `<div class="hero"><span>${cat(0, 'felice')}</span><span>${cat(1)}</span><span>${cat(3)}</span></div>
-  <h1>${TITLE}</h1><p>${guest ? L('Ti hanno invitato in una stanza. Scegli nome e gatto, poi entra.', 'You are invited to a room. Pick a name and a cat, then join.') : L('Un rompicapo di gatti da giocare insieme, ognuno dal suo telefono.', 'A cat puzzle to play together, each on your own phone.')}</p>
+  <h1>${TITLE}</h1><p>${guest ? L('Ti hanno invitato in una stanza. Scegli nome e gatto, poi entra.', 'You are invited to a room. Pick a name and a cat, then join.') : L('Un rompicapo di gatti da giocare insieme, ognuno dal suo telefono.', 'A cat puzzle to play together, each on your own phone.')}</p>${found ? saveHtml() : ''}
   <h2><label for="name">${L('Come ti chiami?', 'What is your name?')}</label></h2><input class="field" id="name" maxlength="14" autocomplete="given-name" value="${esc(profile.name)}">
   <h2>${L('Il tuo gatto', 'Your cat')}</h2><div class="furs">${FURS.map((f, i) => `<button data-a="fur" data-v="${i}" aria-label="${f.name}" aria-pressed="${i === profile.fur}">${cat(i)}</button>`).join('')}</div>
   <div class="stack">${lead ? `<button class="btn main" data-a="join">${guest ? L('Entra nella stanza', 'Join the room') : L('Torna nella vostra stanza', 'Back to your room')}</button>` : ''}<button class="btn ${lead ? '' : 'main'}" data-a="create">${lead ? L('Crea un\'altra stanza', 'Create another room') : L('Crea una stanza', 'Create a room')}</button><button class="btn" data-a="daily">${L('Sfida del giorno', 'Daily challenge')}${done ? L(', fatta in ', ', solved in ') + clock(done) : ''}</button><button class="btn" data-a="solo">${L('Gioca da solo, livello', 'Play alone, level')} ${Number(store.get('level') ?? 1)}</button></div>
-  <div class="panel suoni">${soundSwitch()}</div><div class="seg lingua" role="radiogroup" aria-label="Lingua / Language">${opt('lang', 'it', 'Italiano', lang === 'it', false)}${opt('lang', 'en', 'English', lang === 'en', false)}</div><h2>${L('Regole', 'Rules')}</h2>${rules}`
+  <div class="panel suoni">${soundSwitch()}</div><div class="seg lingua" role="radiogroup" aria-label="Lingua / Language">${opt('lang', 'it', 'Italiano', lang === 'it', false)}${opt('lang', 'en', 'English', lang === 'en', false)}</div>
+  <h2>${L('I tuoi progressi', 'Your progress')}</h2><p class="muted">${L('Si salvano da soli su questo telefono. Con il link li ritrovi anche altrove.', 'They are saved on this phone automatically. With the link you can get them back anywhere.')}</p>
+  <div class="stack progressi"><button class="btn" data-a="save">${L('Salva con un link', 'Save with a link')}</button><button class="btn" data-a="havelink">${L('Ho già un link', 'I have a link')}</button><input class="field" id="savelink" hidden autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${L('Incolla qui il link', 'Paste the link here')}" placeholder="${L('Incolla qui il link', 'Paste the link here')}"></div><h2>${L('Regole', 'Rules')}</h2>${rules}`
 }
 const lobbyHtml = `<div class="top"><button class="round" data-a="leave" aria-label="${L('Esci dalla stanza', 'Leave the room')}">${icons.back}</button><button id="net" data-a="net"></button></div>
   <h2>${L('Chi c\'è', 'Who is here')}</h2><div class="panel" id="who"></div>
@@ -464,6 +499,11 @@ app.addEventListener('click', e => {
     case 'daily': if (needName()) daily(); break
     case 'sharedaily': shareDaily(); break
     case 'close': if (confirm(L('Chiudere il round per tutti? Contano i punti fatti fin qui.', 'End the round for everyone? Points earned so far will count.'))) { helpOpen = false; s.closeRound() } break
+    case 'save': if (needName()) shareSave(); break
+    case 'havelink': { const i = $('savelink') as HTMLInputElement; i.hidden = false; i.focus(); break }
+    case 'load': loadSave(); break
+    case 'noload': closeSave(); break
+    case 'copysave': copy(foundLink, L('Link copiato: ora incollalo nel gioco aperto dall\'icona', 'Link copied: now paste it in the app')); break
     case 'solo': if (needName()) solo(); break
     case 'leave': if (!s?.room || s.room.phase !== 'play' || s.room.mode === 'solo' || confirm(L('Esci dalla partita? Puoi rientrare dallo stesso link.', 'Leave the match? You can come back with the same link.'))) leave(); break
     case 'net': alert(net ? `${L('Servizi di collegamento (ne basta uno, lo stesso per tutti):', 'Connection services (one is enough, the same for everyone):')}\n\n${net.report().join('\n')}` : L('Collegamento in corso', 'Connecting')); break
@@ -491,8 +531,10 @@ app.addEventListener('click', e => {
     case 'hit': if (aim >= 0 && s.targets().includes(v)) { const i = aim; aim = -1; if (s.cast(i, v)) toast(L(`Dispetto a ${s.snapOf(v)?.name}!`, `Prank on ${s.snapOf(v)?.name}!`)) } break
   }
 })
+app.addEventListener('input', e => { const t = e.target as HTMLInputElement; if (t.id === 'savelink') offerSave(t.value) })
 app.addEventListener('change', e => {
   const t = e.target as HTMLInputElement
+  if (t.id === 'savelink' && t.value.trim() && !readSave(t.value)) toast(L('Questo non è un link di salvataggio completo', 'This is not a complete save link'))
   if (t.id === 'stake') S?.configure({ stake: t.value.trim() })
   if (t.id === 'name') { profile.name = t.value.trim(); store.set('name', profile.name) }
 })
@@ -506,7 +548,7 @@ window.addEventListener('pagehide', () => S?.flush())
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) S?.flush()
   if (!document.hidden && net) { net.wake(); S?.hello() } })
-window.addEventListener('hashchange', () => { if (linkSecret() !== secret) { if (net) net.close(); net = null; S = null; screen = ''; draw() } })
+window.addEventListener('hashchange', () => { if (linkSecret() !== secret) { if (net) net.close(); net = null; S = null; screen = ''; draw() } if (!S) offerSave(location.hash) })
 setInterval(() => {
   if (!S) return
   S.tick()
@@ -517,4 +559,6 @@ setInterval(() => {
 }, 250)
 // Chi ricarica la pagina a metà partita rientra subito.
 if (linkSecret() && profile.name && store.get('room.' + linkSecret())) enter(linkSecret(), false)
-else draw()
+else if (!offerSave(location.hash)) {
+  if (location.hash.startsWith('#salva=')) { closeSave(); toast(L('Il link di salvataggio è incompleto: copialo di nuovo per intero', 'The save link is incomplete: copy it again in full')) } else draw()
+}
