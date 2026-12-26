@@ -1,5 +1,5 @@
 import './polyfill'
-import { feedback, play, unlock } from './sound'
+import { feedback, hapticPad, play, sleep, unlock } from './sound'
 import { cat, cross, earShape, fish, FURS, icons } from './art'
 import { COLOR_NAMES, type Step } from './game'
 import { Net, newSecret, validSecret } from './net'
@@ -132,7 +132,7 @@ const rules = `<ul class="rules"><li><b>Un gatto</b> per ogni riga, colonna e co
 let sound = store.get('sound') !== '0'
 feedback(sound)
 function setSound(v: boolean) { sound = v; store.set('sound', v ? '1' : '0'); feedback(v); unlock() }
-for (const t of ['pointerup', 'click', 'keydown']) document.addEventListener(t, unlock, true)
+for (const t of ['touchend', 'pointerup', 'click', 'keydown']) document.addEventListener(t, unlock, true)
 const soundSwitch = () => `<button class="sw" role="switch" data-a="sound" aria-checked="${sound}"><i></i><span><b>Suoni e vibrazione</b></span></button>`
 function homeHtml() {
   const guest = linkSecret(), last = !guest && validSecret(store.get('last') ?? ''), done = dailyTime(), lead = guest || last
@@ -218,6 +218,7 @@ const fitter = new ResizeObserver(fitBoard)
 function buildBoard() {
   const s = S!, g = s.grid, b = $('board')!
   b.innerHTML = g.reg.map((k, i) => `<div class="cell" role="gridcell" tabindex="${i ? -1 : 0}" data-c="${i}" style="background:var(--c${g.pal[k]})"></div>`).join('')
+  hapticPad(b)
   fitBoard()
   fitter.disconnect(); fitter.observe(b.parentElement!)
   b.onkeydown = e => {
@@ -236,8 +237,9 @@ function buildBoard() {
   b.onpointerdown = e => {
     const c = at(e)
     if (c < 0 || !e.isPrimary || !s.canPlay) return
-    e.preventDefault()
-    try { b.setPointerCapture(e.pointerId) } catch { /* dito già sollevato */ }
+    // Un dito è già agganciato alla griglia, e fermare l'evento toglierebbe la vibrazione su iPhone.
+    if (e.pointerType !== 'touch') e.preventDefault()
+    if (e.pointerType !== 'touch') try { b.setPointerCapture(e.pointerId) } catch { /* dito già sollevato */ }
     if (tool === 'gatto') { stroke.on = false; place(c); return }
     const gap = Date.now() - tap.t, x = s.crosses().has(c) && !s.cats().has(c)
     if (tap.c === c && gap < 420) {
@@ -483,6 +485,7 @@ const release = () => setTimeout(() => { pressed = null }, 0)
 document.addEventListener('pointerup', release, true)
 document.addEventListener('pointercancel', release, true)
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && helpOpen) { helpOpen = false; draw() } })
+document.addEventListener('visibilitychange', () => { if (document.hidden) sleep() })
 window.addEventListener('pagehide', () => S?.flush())
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) S?.flush()
