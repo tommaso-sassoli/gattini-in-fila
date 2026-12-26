@@ -1,6 +1,7 @@
 // Trasporto: tre broker MQTT pubblici usati insieme (basta che ne funzioni uno;
 // l'ultimo è sulla porta 443, che passa anche dalle reti più chiuse).
 // I messaggi sono cifrati con AES-GCM; la chiave sta solo dopo il # del link.
+import { L } from './i18n'
 import mqtt, { type MqttClient } from 'mqtt'
 import type { Envelope } from './session'
 
@@ -66,7 +67,7 @@ export class Net {
   }
   get connected() { return this.links.some(l => l.client.connected) }
   /** Per capire che succede quando non ci si collega: broker per broker. */
-  report() { return this.links.map(l => `${new URL(l.url).hostname}: ${l.client.connected ? 'ok' : 'non risponde'}`) }
+  report() { return this.links.map(l => `${new URL(l.url).hostname}: ${l.client.connected ? 'ok' : L('non risponde', 'no answer')}`) }
   /** Di nuovo in primo piano: entro 3 secondi si deve sentire l'eco del saluto appena mandato. */
   wake() {
     this.lastCheck = Date.now()

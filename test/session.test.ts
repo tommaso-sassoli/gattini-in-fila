@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Deducer, effort, encodeGrid, sees, connected, generate, hint, mulberry32, rate, solve } from '../src/game'
-import { LAST_CALL_MS, soloPlan, readRoom, readSnap, type Envelope } from '../src/session'
+import { LAST_CALL, soloPlan, readRoom, readSnap, type Envelope } from '../src/session'
 import { World, finish, room, wrongs } from './world'
 
 test('griglie: una soluzione, zone unite, risolvibili con la logica e con gli aiuti', () => {
@@ -42,7 +42,7 @@ function trio(mode: 'gara' | 'conquista' | 'dispetti' | 'coop', loss = 0.2) {
 test('gara: ordine d\'arrivo, punti e vantaggio nel round dopo', () => {
   const { w, a, b, c } = trio('gara')
   finish(b); w.run(1000); finish(a); w.run(1000); finish(c); w.run(6000)
-  for (const s of [a, b, c]) { assert.equal(s.room!.phase, 'result'); assert.deepEqual(s.room!.scores, { a: 2, b: 3, c: 1 }) }
+  for (const s of [a, b, c]) { assert.equal(s.room!.phase, 'result'); assert.deepEqual(s.room!.scores, { a: 4, b: 5, c: 3 }) }   // 3-2-1, più 2 a chi non sbaglia
   a.next(); w.run(4500)
   assert.deepEqual(c.room!.delay, { a: 3000, b: 6000, c: 0 })
   assert.equal(c.me.cats.length, 0)
@@ -53,8 +53,8 @@ test('gara: chi non finisce in tempo prende zero, chi perde i pesciolini è fuor
   const wrong = [...Array(36).keys()].filter(x => !b.solution.includes(x))
   for (const x of wrong.slice(0, 3)) assert.equal(b.placeCat(x), 'no')
   assert.equal(b.lives, 0); assert.ok(!b.canPlay)
-  finish(a); w.run(LAST_CALL_MS + 8000)
-  assert.deepEqual(c.room!.scores, { a: 3, b: 0, c: 0 })
+  finish(a); w.run(LAST_CALL.giusta + 8000)
+  assert.deepEqual(c.room!.scores, { a: 5, b: 0, c: 0 })
 })
 
 test('coop: gatti, X e pesciolini in comune', () => {
@@ -76,7 +76,7 @@ test('conquista: la zona va a chi arriva prima, uguale per tutti', () => {
   assert.ok(!a.canPlay); w.run(5200); assert.ok(a.canPlay)
   for (const x of sol.slice(2)) a.placeCat(x)
   w.run(8000)
-  assert.deepEqual(c.room!.scores, { a: sol.length - 2, b: 1, c: 1 })
+  assert.deepEqual(c.room!.scores, { a: sol.length - 2, b: 4, c: 4 })
 })
 
 test('dispetti: ogni due gatti un potere, che colpisce solo il bersaglio e scade', () => {
@@ -150,7 +150,7 @@ test('round chiuso da chi conduce, vittorie storiche, partita di ieri che non bl
   a.configure({ rounds: 1 }); finish(b); w.run(1000)
   c.closeRound(); assert.equal(c.room!.phase, 'play')
   a.closeRound(); w.run(1000)
-  assert.deepEqual(c.room!.scores, { a: 0, b: 3, c: 0 })
+  assert.deepEqual(c.room!.scores, { a: 0, b: 5, c: 0 })
   a.next(); w.run(1000); assert.deepEqual(c.room!.wins, { b: 1 })
   w.off.add('b'); w.off.add('c'); w.t += 4 * 3600_000; a.hello(); w.run(6000)
   assert.equal(a.room!.phase, 'lobby'); assert.equal(a.who('b').name, 'b')
@@ -182,7 +182,7 @@ test('sette round di fila in sei, con quattro messaggi su dieci persi', () => {
     all[0].next()
   }
   w.run(30000)
-  for (const s of all) { assert.equal(s.room!.phase, 'final'); assert.equal(Object.values(s.room!.scores).reduce((x, y) => x + y), 7 * 21) }
+  for (const s of all) { assert.equal(s.room!.phase, 'final'); assert.equal(Object.values(s.room!.scores).reduce((x, y) => x + y), 7 * (21 + 6 * 2)) }
 })
 
 // ---- Dalla verifica a fasi del 26/12/2026 ----
@@ -329,7 +329,7 @@ test('coop: pesciolini finiti chiude la partita; due che sbagliano la stessa cas
 test('chi esce a metà non fa aspettare gli altri 90 secondi', () => {
   const { w, ps: [a, b, c] } = room(['a', 'b', 'c'])
   finish(a); c.bye(); w.off.add('c'); w.run(3000); finish(b); w.run(12000); assert.equal(a.room!.phase, 'play')
-  w.run(5000); assert.deepEqual(b.room!.scores, { a: 3, b: 2, c: 0 })
+  w.run(5000); assert.deepEqual(b.room!.scores, { a: 5, b: 4, c: 0 })
 })
 test('chi ha finito può ancora fare i dispetti rimasti', () => {
   const { w, ps: [a, b] } = room(['a', 'b'], 'dispetti')
@@ -351,9 +351,9 @@ test('da soli: orologio spostato indietro non blocca il gioco', () => {
   const w = new World(), s = w.add('s'); s.create('solo'); s.startSolo(1); w.run(1000)
   w.t -= 600_000; w.run(500); assert.ok(s.canPlay)
 })
-test('scadenza: 90 secondi dal primo che finisce', () => {
+test('scadenza: due minuti e mezzo dal primo che finisce, nella difficoltà giusta', () => {
   const { w, ps: [a, b, c] } = room(['a', 'b', 'c'])
-  finish(b); w.run(60000); finish(c); w.run(25000); assert.equal(a.room!.phase, 'play'); assert.ok(a.canPlay)
+  finish(b); w.run(60000); finish(c); w.run(85000); assert.equal(a.room!.phase, 'play'); assert.ok(a.canPlay)
   w.run(8000); assert.equal(a.room!.phase, 'result')
 })
 test('suggerimento: segnala prima una X messa sopra un gatto', () => {
@@ -369,9 +369,9 @@ test('due gatti in diagonale si escludono; lontani no', () => {
 test('tutti fuori: il round si chiude senza vincitori; vantaggio spento o insieme: nessun ritardo', () => {
   const { w, ps: [a, b] } = room(['a', 'b'], 'gara', 0, { handicap: false })
   for (const s of [a, b]) for (const x of wrongs(s).slice(0, 3)) s.placeCat(x)
-  w.run(3000); assert.equal(b.room!.phase, 'result'); assert.deepEqual(b.room!.last, { ok: false, pts: {}, order: [] })
+  w.run(3000); assert.equal(b.room!.phase, 'result'); assert.deepEqual(b.room!.last, { ok: false, pts: {}, order: [], clean: [] })
   a.next(); w.run(9000); finish(a); w.run(300); finish(b); w.run(4000); a.next(); w.run(1000)
-  assert.deepEqual(b.room!.scores, { a: 2, b: 1 }); assert.deepEqual(b.room!.delay, { a: 0, b: 0 })
+  assert.deepEqual(b.room!.scores, { a: 3, b: 2 }); assert.deepEqual(b.room!.delay, { a: 0, b: 0 })
 })
 test('una stanza più vecchia non sostituisce quella attuale', () => {
   const { w, ps: [a, b] } = room(['a', 'b'])
@@ -386,4 +386,20 @@ test('difficoltà: Morbida < Giusta < Tosta, e da soli si sale di livello', () =
   assert.ok(a <= 9 && b >= 12 && c >= 24, `${a} ${b} ${c}`)
   for (let l = 1; l < 40; l++) assert.ok(soloPlan(l + 1).effort[0] >= soloPlan(l).effort[0] && soloPlan(l + 1).n >= soloPlan(l).n)
   assert.equal(encodeGrid(generate(9, mulberry32(5), 20, 40)), encodeGrid(generate(9, mulberry32(5), 20, 40)))
+})
+
+test('premio senza errori: chi arriva dopo ma non sbaglia può superare chi ha azzardato', () => {
+  const { w, ps: [a, b, c] } = room(['a', 'b', 'c'])
+  a.placeCat(wrongs(a)[0]); finish(a); w.run(1000); finish(b); w.run(1000); c.placeCat(wrongs(c)[0]); finish(c); w.run(6000)
+  assert.deepEqual(a.room!.scores, { a: 3, b: 4, c: 1 }); assert.deepEqual(c.room!.last!.clean, ['b'])
+  const two = room(['a', 'b']); finish(two.ps[1]); two.ps[0].placeCat(wrongs(two.ps[0])[0]); finish(two.ps[0]); two.w.run(6000)
+  assert.deepEqual(two.ps[0].room!.scores, { a: 1, b: 3 })
+})
+test('premio senza errori: da soli e insieme regala un pesciolino al livello dopo', () => {
+  const w = new World(), s = w.add('s'); s.create('solo'); s.startSolo(1); finish(s); w.run(1500)
+  s.startSolo(2); assert.equal(s.maxLives, 4)
+  s.placeCat(wrongs(s)[0]); finish(s); w.run(1500); s.startSolo(3); assert.equal(s.maxLives, 3)
+  const { w: v, ps: [a, b] } = room(['a', 'b'], 'coop'); finish(a); v.run(4000); assert.equal(b.room!.phase, 'result')
+  a.next(); v.run(8000); assert.equal(b.maxLives, 4)
+  b.placeCat(wrongs(b)[0]); v.run(1000); finish(a); v.run(4000); a.next(); v.run(8000); assert.equal(b.maxLives, 3)
 })

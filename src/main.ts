@@ -1,9 +1,10 @@
 import './polyfill'
 import { feedback, hapticPad, play, sleep, unlock } from './sound'
+import { L, lang } from './i18n'
 import { cat, cross, earShape, fish, FURS, icons } from './art'
 import { COLOR_NAMES, type Step } from './game'
 import { Net, newSecret, validSecret } from './net'
-import { Session, type Diff, type Env, type Mode, type Power, type Snap } from './session'
+import { cleanBonus, Session, type Diff, type Env, type Mode, type Power, type Snap } from './session'
 
 const $ = (id: string) => document.getElementById(id)
 const app = $('app')!
@@ -32,13 +33,16 @@ function toast(s: string) {
 }
 const clock = (ms: number) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
 
+const TITLE = L('Gattini in fila', 'Kittens in a Row')
+document.documentElement.lang = lang; document.title = TITLE
+
 const MODES: Record<Exclude<Mode, 'solo'>, [string, string]> = {
-  gara: ['Gara', 'Stessa griglia per tutti. Chi la finisce prima fa più punti.'],
-  conquista: ['Conquista', 'Una sola griglia. Chi trova il gatto si prende la zona, chi sbaglia resta fermo 5 secondi.'],
-  dispetti: ['Dispetti', 'Come la gara, ma ogni due gatti ricevi un dispetto da fare a qualcuno.'],
-  coop: ['Tutti insieme', 'Griglia e pesciolini in comune. Quanti livelli di fila riuscite a superare?'],
+  gara: L(['Gara', 'Stessa griglia per tutti. Conta arrivare primi, ma chi non sbaglia mai prende punti in più.'], ['Race', 'Same grid for everyone. Speed counts, but a round with no mistakes earns extra points.']),
+  conquista: L(['Conquista', 'Una sola griglia. Chi trova il gatto si prende la zona, chi sbaglia resta fermo 5 secondi. Senza errori: +3.'], ['Conquest', 'One shared grid. Find a cat to claim its area; a mistake freezes you for 5 seconds. No mistakes: +3.']),
+  dispetti: L(['Dispetti', 'Come la gara, ma ogni due gatti ricevi un dispetto da fare a qualcuno.'], ['Pranks', 'Like the race, but every two cats you get a prank to play on someone.']),
+  coop: L(['Tutti insieme', 'Griglia e pesciolini in comune. Un livello senza errori regala un pesciolino al prossimo.'], ['All together', 'Shared grid, shared fish. Clear a level with no mistakes and the next one starts with an extra fish.']),
 }
-const POWERS: Record<Power, string> = { nebbia: 'Nebbia', gatto: 'Zampette', sbiadito: 'Scolora' }
+const POWERS: Record<Power, string> = L({ nebbia: 'Nebbia', gatto: 'Zampette', sbiadito: 'Scolora' }, { nebbia: 'Fog', gatto: 'Paws', sbiadito: 'Fade' })
 const EMOJI = ['😹', '😻', '🙀', '😾', '👏']
 
 const pid = store.get('pid') ?? (() => { const p = newSecret().slice(0, 10); store.set('pid', p); return p })()
@@ -96,9 +100,9 @@ function daily() {
   draw()
 }
 async function shareDaily() {
-  const text = `Sfida del giorno di Gattini in fila: fatta in ${clock(dailyTime())}. Riesci a fare meglio?`, url = location.origin + location.pathname
+  const text = L(`Sfida del giorno di Gattini in fila: fatta in ${clock(dailyTime())}. Riesci a fare meglio?`, `Kittens in a Row, daily challenge: solved in ${clock(dailyTime())}. Can you beat it?`), url = location.origin + location.pathname
   if (navigator.share) { try { await navigator.share({ text, url }); return } catch (e) { if ((e as Error).name === 'AbortError') return } }
-  try { await navigator.clipboard.writeText(`${text} ${url}`); toast('Copiato: incollalo nella chat') } catch { prompt('Copia questo testo', `${text} ${url}`) }
+  try { await navigator.clipboard.writeText(`${text} ${url}`); toast(L('Copiato: incollalo nella chat', 'Copied: paste it in the chat')) } catch { prompt(L('Copia questo testo', 'Copy this text'), `${text} ${url}`) }
 }
 /** Durante la partita lo schermo non si spegne da solo (dove il telefono lo permette). */
 let lock: { release(): Promise<void> } | null = null, locking = false
@@ -112,7 +116,7 @@ async function keepAwake(on: boolean) {
   locking = false
 }
 const tab = Math.random().toString(36).slice(2)
-window.addEventListener('storage', e => { if (e.key === 'gattini.tab' && net && e.newValue !== tab) { const n = net; net = null; n.close(); leave(); toast('Hai aperto il gioco in un\'altra scheda: continua da lì') } })
+window.addEventListener('storage', e => { if (e.key === 'gattini.tab' && net && e.newValue !== tab) { const n = net; net = null; n.close(); leave(); toast(L('Hai aperto il gioco in un\'altra scheda: continua da lì', 'The game is open in another tab: carry on there')) } })
 function leave() {
   if (net) { S?.bye(); net.close(); net = null }
   S = null; secret = ''; tip = null; aim = -1; helpOpen = false; keepAwake(false)
@@ -121,41 +125,48 @@ function leave() {
 }
 async function share() {
   const url = location.href
-  const text = `${profile.name} ti sfida a Gattini in fila`
-  if (navigator.share) { try { await navigator.share({ title: 'Gattini in fila', text, url }); return } catch (e) { if ((e as Error).name === 'AbortError') return } }
-  try { await navigator.clipboard.writeText(url); toast('Link copiato: mandalo a chi vuoi') } catch { prompt('Copia questo link', url) }
+  const text = L(`${profile.name} ti sfida a Gattini in fila`, `${profile.name} challenges you to Kittens in a Row`)
+  if (navigator.share) { try { await navigator.share({ title: TITLE, text, url }); return } catch (e) { if ((e as Error).name === 'AbortError') return } }
+  try { await navigator.clipboard.writeText(url); toast(L('Link copiato: mandalo a chi vuoi', 'Link copied: send it to anyone you like')) } catch { prompt(L('Copia questo link', 'Copy this link'), url) }
 }
 
 // ---------- Schermate ----------
-const rules = `<ul class="rules"><li><b>Un gatto</b> per ogni riga, colonna e colore.</li><li><b>I gatti non si toccano</b>, nemmeno in diagonale.</li><li><b>Un tocco</b> mette la X, <b>due tocchi</b> il gatto. Trascina per segnare più X.</li><li><b>Ogni errore</b> costa un pesciolino. Finiti quelli, sei fuori.</li></ul>`
+const rules = `<ul class="rules">${L(
+  '<li><b>Un gatto</b> per ogni riga, colonna e colore.</li><li><b>I gatti non si toccano</b>, nemmeno in diagonale.</li><li><b>Un tocco</b> mette la X, <b>due tocchi</b> il gatto. Trascina per segnare più X.</li><li><b>Ogni errore</b> costa un pesciolino. Finiti quelli, sei fuori.</li><li><b>Chi non sbaglia mai</b> viene premiato: punti in più in gara, un pesciolino in più al livello dopo.</li>',
+  '<li><b>One cat</b> in every row, column and color.</li><li><b>Cats never touch</b>, not even diagonally.</li><li><b>One tap</b> places an X, <b>two taps</b> place a cat. Drag to mark several Xs.</li><li><b>Each mistake</b> costs a fish. Run out and you are out.</li><li><b>No mistakes</b> earns a reward: extra points in a race, an extra fish on the next level.</li>')}</ul>`
+
+const helpRules = `<ul class="rules">${L(
+  '<li><b>Lampadina:</b> spiega la prossima mossa.</li><li><b>Topolino:</b> mette le X attorno ai gatti già trovati.</li><li><b>Gatto:</b> ne trova uno per te.</li><li><b>Freccia:</b> annulla le ultime X.</li><li><b>Il primo pulsante</b> sceglie se un tocco mette la X o il gatto.</li>',
+  '<li><b>Bulb:</b> explains the next move.</li><li><b>Mouse:</b> places Xs around the cats you have found.</li><li><b>Cat:</b> finds one for you.</li><li><b>Arrow:</b> undoes your last Xs.</li><li><b>The first button</b> sets whether one tap places an X or a cat.</li>')}</ul>`
+const passedText = (k: number, of: number) => L(`${k} ${k === 1 ? 'livello superato' : 'livelli superati'} su ${of}`, `${k} of ${of} levels cleared`)
 
 let sound = store.get('sound') !== '0'
 feedback(sound)
 function setSound(v: boolean) { sound = v; store.set('sound', v ? '1' : '0'); feedback(v); unlock() }
 for (const t of ['touchend', 'pointerup', 'click', 'keydown']) document.addEventListener(t, unlock, true)
-const soundSwitch = () => `<button class="sw" role="switch" data-a="sound" aria-checked="${sound}"><i></i><span><b>Suoni e vibrazione</b></span></button>`
+const soundSwitch = () => `<button class="sw" role="switch" data-a="sound" aria-checked="${sound}"><i></i><span><b>${L('Suoni e vibrazione', 'Sound and vibration')}</b></span></button>`
 function homeHtml() {
   const guest = linkSecret(), last = !guest && validSecret(store.get('last') ?? ''), done = dailyTime(), lead = guest || last
   return `<div class="hero"><span>${cat(0, 'felice')}</span><span>${cat(1)}</span><span>${cat(3)}</span></div>
-  <h1>Gattini in fila</h1><p>${guest ? 'Ti hanno invitato in una stanza. Scegli nome e gatto, poi entra.' : 'Un rompicapo di gatti da giocare insieme, ognuno dal suo telefono.'}</p>
-  <h2><label for="name">Come ti chiami?</label></h2><input class="field" id="name" maxlength="14" autocomplete="given-name" value="${esc(profile.name)}">
-  <h2>Il tuo gatto</h2><div class="furs">${FURS.map((f, i) => `<button data-a="fur" data-v="${i}" aria-label="${f.name}" aria-pressed="${i === profile.fur}">${cat(i)}</button>`).join('')}</div>
-  <div class="stack">${lead ? `<button class="btn main" data-a="join">${guest ? 'Entra nella stanza' : 'Torna nella vostra stanza'}</button>` : ''}<button class="btn ${lead ? '' : 'main'}" data-a="create">${lead ? 'Crea un\'altra stanza' : 'Crea una stanza'}</button><button class="btn" data-a="daily">Sfida del giorno${done ? `, fatta in ${clock(done)}` : ''}</button><button class="btn" data-a="solo">Gioca da solo, livello ${Number(store.get('level') ?? 1)}</button></div>
-  <div class="panel suoni">${soundSwitch()}</div><h2>Regole</h2>${rules}`
+  <h1>${TITLE}</h1><p>${guest ? L('Ti hanno invitato in una stanza. Scegli nome e gatto, poi entra.', 'You are invited to a room. Pick a name and a cat, then join.') : L('Un rompicapo di gatti da giocare insieme, ognuno dal suo telefono.', 'A cat puzzle to play together, each on your own phone.')}</p>
+  <h2><label for="name">${L('Come ti chiami?', 'What is your name?')}</label></h2><input class="field" id="name" maxlength="14" autocomplete="given-name" value="${esc(profile.name)}">
+  <h2>${L('Il tuo gatto', 'Your cat')}</h2><div class="furs">${FURS.map((f, i) => `<button data-a="fur" data-v="${i}" aria-label="${f.name}" aria-pressed="${i === profile.fur}">${cat(i)}</button>`).join('')}</div>
+  <div class="stack">${lead ? `<button class="btn main" data-a="join">${guest ? L('Entra nella stanza', 'Join the room') : L('Torna nella vostra stanza', 'Back to your room')}</button>` : ''}<button class="btn ${lead ? '' : 'main'}" data-a="create">${lead ? L('Crea un\'altra stanza', 'Create another room') : L('Crea una stanza', 'Create a room')}</button><button class="btn" data-a="daily">${L('Sfida del giorno', 'Daily challenge')}${done ? L(', fatta in ', ', solved in ') + clock(done) : ''}</button><button class="btn" data-a="solo">${L('Gioca da solo, livello', 'Play alone, level')} ${Number(store.get('level') ?? 1)}</button></div>
+  <div class="panel suoni">${soundSwitch()}</div><div class="seg lingua" role="radiogroup" aria-label="Lingua / Language">${opt('lang', 'it', 'Italiano', lang === 'it', false)}${opt('lang', 'en', 'English', lang === 'en', false)}</div><h2>${L('Regole', 'Rules')}</h2>${rules}`
 }
-const lobbyHtml = `<div class="top"><button class="round" data-a="leave" aria-label="Esci dalla stanza">${icons.back}</button><button id="net" data-a="net"></button></div>
-  <h2>Chi c'è</h2><div class="panel" id="who"></div>
-  <div class="stack"><button class="btn" data-a="share">Invita con un link</button></div>
-  <h2>A cosa giochiamo</h2><div class="modes" role="radiogroup" id="modes"></div>
-  <h2>Difficoltà</h2><div class="seg" role="radiogroup" id="diff"></div>
-  <h2>Quanti round</h2><div class="seg" role="radiogroup" id="rounds"></div>
-  <h2><label for="stake">Cosa rischia chi perde?</label></h2><input class="field" id="stake" maxlength="60" placeholder="Per esempio: lava i piatti">
+const lobbyHtml = `<div class="top"><button class="round" data-a="leave" aria-label="${L('Esci dalla stanza', 'Leave the room')}">${icons.back}</button><button id="net" data-a="net"></button></div>
+  <h2>${L('Chi c\'è', 'Who is here')}</h2><div class="panel" id="who"></div>
+  <div class="stack"><button class="btn" data-a="share">${L('Invita con un link', 'Invite with a link')}</button></div>
+  <h2>${L('A cosa giochiamo', 'Game mode')}</h2><div class="modes" role="radiogroup" id="modes"></div>
+  <h2>${L('Difficoltà', 'Difficulty')}</h2><div class="seg" role="radiogroup" id="diff"></div>
+  <h2>${L('Quanti round', 'Rounds')}</h2><div class="seg" role="radiogroup" id="rounds"></div>
+  <h2><label for="stake">${L('Cosa rischia chi perde?', 'What does the loser have to do?')}</label></h2><input class="field" id="stake" maxlength="60" placeholder="${L('Per esempio: lava i piatti', 'For example: wash the dishes')}">
   <div class="stack panel" id="switches"></div><div class="stack" id="go"></div>`
-const playHtml = `<div class="top bar"><button class="round" data-a="leave" aria-label="Esci">${icons.back}</button><div class="stat" id="round"></div><div class="fishes" id="fishes"></div><div class="stat hot" id="time"></div><button class="round" data-a="help" aria-label="Regole">${icons.help}</button></div>
+const playHtml = `<div class="top bar"><button class="round" data-a="leave" aria-label="${L('Esci', 'Leave')}">${icons.back}</button><div class="stat" id="round"></div><div class="fishes" id="fishes"></div><div class="stat hot" id="time"></div><button class="round" data-a="help" aria-label="${L('Regole', 'Rules')}">${icons.help}</button></div>
   <div class="rivals" id="rivals"></div>
-  <div class="how"><span>1 gatto per colore</span><span>1 gatto per riga e colonna</span><span>I gatti non possono toccarsi</span></div>
+  <div class="how"><span>${L('1 gatto per colore', '1 cat per color')}</span><span>${L('1 gatto per riga e colonna', '1 cat per row and column')}</span><span>${L('I gatti non possono toccarsi', 'Cats cannot touch')}</span></div>
   <div class="tab" id="tab" aria-hidden="true"></div>
-  <div class="boardwrap"><div class="board" id="board" role="grid" aria-label="Griglia"></div><div id="over"></div></div>
+  <div class="boardwrap"><div class="board" id="board" role="grid" aria-label="${L('Griglia', 'Grid')}"></div><div id="over"></div></div>
   <div class="note" id="note" aria-live="polite"></div><div class="powers" id="powers"></div><div class="helps" id="helps"></div><div class="reacts" id="reacts"></div><div id="sheet"></div>`
 
 let queued = false
@@ -172,13 +183,13 @@ function draw() {
     if (want === 'final' && screen.startsWith('play')) play('finale')
     screen = want; flash.until = 0; $('toast')!.className = ''; tip = null; aim = -1; stroke.on = false; tap.c = -1; peek = false; tool = 'x'
     app.className = (r?.mode === 'solo' ? 'solo ' : '') + (want.startsWith('play') ? 'play' : '')
-    app.innerHTML = want === 'home' ? homeHtml() : want === 'wait' ? `<div class="top"><button class="round" data-a="leave" aria-label="Esci">${icons.back}</button><button id="net" data-a="net"></button></div><div class="hero"><span>${cat(profile.fur)}</span></div><h1>Cerco la stanza</h1><p id="waitmsg"></p>` : want === 'lobby' ? lobbyHtml : want === 'final' ? '<div id="final"></div>' : playHtml
+    app.innerHTML = want === 'home' ? homeHtml() : want === 'wait' ? `<div class="top"><button class="round" data-a="leave" aria-label="${L('Esci', 'Leave')}">${icons.back}</button><button id="net" data-a="net"></button></div><div class="hero"><span>${cat(profile.fur)}</span></div><h1>${L('Cerco la stanza', 'Looking for the room')}</h1><p id="waitmsg"></p>` : want === 'lobby' ? lobbyHtml : want === 'final' ? '<div id="final"></div>' : playHtml
     if (want.startsWith('play')) buildBoard()
     scrollTo(0, 0)
     app.classList.remove('nuovo'); void app.offsetWidth; app.classList.add('nuovo')
   }
-  if ($('net')) { $('net')!.className = 'net' + (net?.connected ? ' on' : ''); put('net', net?.connected ? 'Collegato' : 'Mi collego…') }
-  if (want === 'wait') put('waitmsg', net?.connected ? 'Appena chi ti ha invitato apre il gioco, entri da solo.' : 'Mi sto collegando. Se non succede nulla, prova un\'altra rete o passa dal Wi-Fi ai dati.')
+  if ($('net')) { $('net')!.className = 'net' + (net?.connected ? ' on' : ''); put('net', net?.connected ? L('Collegato', 'Connected') : L('Mi collego…', 'Connecting…')) }
+  if (want === 'wait') put('waitmsg', net?.connected ? L('Appena chi ti ha invitato apre il gioco, entri da solo.', 'You will join as soon as the person who invited you opens the game.') : L('Mi sto collegando. Se non succede nulla, prova un\'altra rete o passa dal Wi-Fi ai dati.', 'Connecting. If nothing happens, try another network or switch from Wi-Fi to mobile data.'))
   if (want === 'lobby') drawLobby()
   if (want === 'final') drawFinal()
   if (want.startsWith('play')) drawPlay()
@@ -188,17 +199,17 @@ const opt = (a: string, v: string | number, label: string, on: boolean, dis: boo
 function drawLobby() {
   const s = S!, r = s.room!, lead = s.leading
   const ids = [...new Set([...s.online, ...r.roster.filter(id => s.snapOf(id))])]
-  put('who', ids.map(id => { const p = s.snapOf(id)!; return `<div class="row who ${s.isOnline(id) ? '' : 'off'}"><span class="av">${cat(p.fur)}</span><span class="nm">${esc(p.name)}${id === pid ? ' (tu)' : ''}${r.wins[id] ? `<br><span class="muted">${r.wins[id]} ${r.wins[id] === 1 ? 'partita vinta' : 'partite vinte'}</span>` : ''}</span>${lead ? `<button class="tag" data-a="easy" data-v="${esc(id)}" aria-pressed="${!!r.easy[id]}">${r.easy[id] ? 'Con aiutino' : 'Dai un aiutino'}</button>` : r.easy[id] ? '<span class="muted">con aiutino</span>' : ''}</div>`}).join('') + '<p class="muted">Con l\'aiutino si hanno 5 pesciolini e più aiuti.</p>')
+  put('who', ids.map(id => { const p = s.snapOf(id)!; return `<div class="row who ${s.isOnline(id) ? '' : 'off'}"><span class="av">${cat(p.fur)}</span><span class="nm">${esc(p.name)}${id === pid ? L(' (tu)', ' (you)') : ''}${r.wins[id] ? `<br><span class="muted">${r.wins[id]} ${r.wins[id] === 1 ? L('partita vinta', 'match won') : L('partite vinte', 'matches won')}</span>` : ''}</span>${lead ? `<button class="tag" data-a="easy" data-v="${esc(id)}" aria-pressed="${!!r.easy[id]}">${r.easy[id] ? L('Con aiutino', 'Has a boost') : L('Dai un aiutino', 'Give a boost')}</button>` : r.easy[id] ? `<span class="muted">${L('con aiutino', 'has a boost')}</span>` : ''}</div>`}).join('') + `<p class="muted">${L('Con l\'aiutino si hanno 5 pesciolini e più aiuti.', 'A boost gives 5 fish and more hints.')}</p>`)
   put('modes', (Object.keys(MODES) as (keyof typeof MODES)[]).map(m => `<button class="mode" role="radio" data-a="mode" data-v="${m}" aria-checked="${r.mode === m}" ${lead ? '' : 'disabled'}><b>${MODES[m][0]}</b><span class="muted">${MODES[m][1]}</span></button>`).join(''))
-  put('diff', ([['morbida', 'Morbida'], ['giusta', 'Giusta'], ['tosta', 'Tosta']] as const).map(([v, l]) => opt('diff', v, l, r.diff === v, !lead)).join(''))
+  put('diff', ([['morbida', L('Morbida', 'Gentle')], ['giusta', L('Giusta', 'Medium')], ['tosta', L('Tosta', 'Tough')]] as const).map(([v, l]) => opt('diff', v, l, r.diff === v, !lead)).join(''))
   put('rounds', [1, 3, 5, 7].map(v => opt('rounds', v, String(v), r.rounds === v, !lead)).join(''))
   const st = $('stake') as HTMLInputElement
   st.disabled = !lead
   if (document.activeElement !== st) st.value = r.stake
-  put('switches', `<button class="sw" role="switch" data-a="handicap" aria-checked="${r.handicap}" ${lead ? '' : 'disabled'}><i></i><span><b>Vantaggio automatico</b><br><span class="muted">Chi è in testa parte qualche secondo dopo.</span></span></button><button class="sw" role="switch" data-a="calm" aria-checked="${s.me.calm}"><i></i><span><b>Niente dispetti a me</b><br><span class="muted">Vale solo per te.</span></span></button>`)
+  put('switches', `<button class="sw" role="switch" data-a="handicap" aria-checked="${r.handicap}" ${lead ? '' : 'disabled'}><i></i><span><b>${L('Vantaggio automatico', 'Auto handicap')}</b><br><span class="muted">${L('Chi è in testa parte qualche secondo dopo.', 'Whoever is ahead starts a few seconds later.')}</span></span></button><button class="sw" role="switch" data-a="calm" aria-checked="${s.me.calm}"><i></i><span><b>${L('Niente dispetti a me', 'No pranks on me')}</b><br><span class="muted">${L('Vale solo per te.', 'Only affects you.')}</span></span></button>`)
   $('modes')!.classList.toggle('fixed', !lead)
   const n = s.online.length
-  put('go', lead ? `<button class="btn main" data-a="start" ${n > 1 ? '' : 'disabled'}>${n > 1 ? `Si comincia in ${n}` : 'Aspetto che entri qualcuno'}</button>` : `<p>Decide ${esc(s.who(s.leader).name)}. Aspetta il via.</p>`)
+  put('go', lead ? `<button class="btn main" data-a="start" ${n > 1 ? '' : 'disabled'}>${n > 1 ? L(`Si comincia in ${n}`, `Start with ${n} players`) : L('Aspetto che entri qualcuno', 'Waiting for someone to join')}</button>` : `<p>${L(`Decide ${esc(s.who(s.leader).name)}. Aspetta il via.`, `${esc(s.who(s.leader).name)} decides. Wait for the start.`)}</p>`)
 }
 
 /** Misure in pixel interi: caselle e spazi tutti uguali, e niente può allargarli. */
@@ -247,10 +258,10 @@ function buildBoard() {
       tap.c = -1; stroke.on = false
       // Due tocchi svelti su una X vogliono dire "toglila", non "qui c'è un gatto".
       if (!cleared || (tip?.kind === 'cat' && tip.cells.includes(c))) place(c)
-      else toast('X tolta. Per il gatto, altri due tocchi')
+      else toast(L('X tolta. Per il gatto, altri due tocchi', 'X removed. Tap twice more for a cat'))
       return
     }
-    if (tap.c === c && gap < 1100 && x && !tap.cleared) toast('Per mettere il gatto: due tocchi più veloci, oppure il pulsante X qui sotto')
+    if (tap.c === c && gap < 1100 && x && !tap.cleared) toast(L('Per mettere il gatto: due tocchi più veloci, oppure il pulsante X qui sotto', 'To place a cat, tap twice faster or use the X button below'))
     tap = { c, t: Date.now(), cleared: x }
     stroke = { on: true, v: s.crosses().has(c) && !s.cats().has(c) ? 0 : 1, first: c, last: c, moved: false, started: true }
     s.beginStroke()
@@ -276,15 +287,15 @@ function place(c: number) {
     play('errore')
     const el = document.querySelector(`[data-c="${c}"]`)
     el?.classList.add('bad'); setTimeout(() => el?.classList.remove('bad'), 450)
-    toast(s.room!.mode === 'conquista' ? 'Qui non c\'è: 5 secondi fermo' : 'Qui non c\'è nessun gatto')
-  } else if (res === 'gia') toast('Qui hai già provato: non c\'è')
+    toast(s.room!.mode === 'conquista' ? L('Qui non c\'è: 5 secondi fermo', 'Not here: frozen for 5 seconds') : L('Qui non c\'è nessun gatto', 'There is no cat here'))
+  } else if (res === 'gia') toast(L('Qui hai già provato: non c\'è', 'You already tried here: no cat'))
   else if (res === 'ok') play('gatto')
 }
 
 const progress = (s: Session, id: string, x: Snap | undefined) => {
   const r = s.room!
-  if (r.mode === 'conquista' || r.mode === 'coop') { let k = 0; for (const o of s.cats().values()) if (o === id) k++; return r.mode === 'coop' ? `${k} ${k === 1 ? 'trovato' : 'trovati'}` : `${k} ${k === 1 ? 'zona' : 'zone'}` }
-  return !x ? 'in arrivo' : x.done ? 'finito!' : x.out ? 'fuori' : `${x.cats.length} su ${r.n}`
+  if (r.mode === 'conquista' || r.mode === 'coop') { let k = 0; for (const o of s.cats().values()) if (o === id) k++; return r.mode === 'coop' ? `${k} ${k === 1 ? L('trovato', 'found') : L('trovati', 'found')}` : `${k} ${k === 1 ? L('zona', 'area') : L('zone', 'areas')}` }
+  return !x ? L('in arrivo', 'joining') : x.done ? L('finito!', 'done!') : x.out ? L('fuori', 'out') : `${x.cats.length} ${L('su', 'of')} ${r.n}`
 }
 let heard = { key: '', won: false, wait: 0, curses: 0 }
 function drawPlay() {
@@ -295,22 +306,22 @@ function drawPlay() {
   seen = { key: s.key, errs: s.errors, powers: s.powers.length }
   if (r.mode === 'coop' && s.errors > was.errs) {
     const last = r.roster.flatMap(id => (s.live(id)?.errs ?? []).map(e => ({ id, t: e.t }))).sort((a, b) => b.t - a.t)[0]
-    if (last.id !== pid) toast(`${s.who(last.id).name} ha sbagliato: un pesciolino in meno`)
+    if (last.id !== pid) toast(L(`${s.who(last.id).name} ha sbagliato: un pesciolino in meno`, `${s.who(last.id).name} made a mistake: one fish less`))
   }
-  if (s.powers.length > was.powers) toast('Hai un dispetto! Toccalo, poi scegli a chi farlo')
+  if (s.powers.length > was.powers) toast(L('Hai un dispetto! Toccalo, poi scegli a chi farlo', 'You got a prank! Tap it, then pick a target'))
   const cats = s.cats(), xs = s.crosses(), over = r.phase === 'result', solved = over || s.me.done > 0
   const won = over ? solvedByMe(s) : s.me.done > 0
   if (won && !heard.won && heard.key === s.key) play('risolto')
   heard = { key: s.key, won, wait: heard.key === s.key ? heard.wait : 0, curses: heard.key === s.key ? heard.curses : 0 }
   const endT = s.me.done || s.me.out || now
-  put('round', `${r.daily ? 'Sfida' : r.mode === 'solo' ? 'Livello' : 'Round'}<b>${r.daily ? r.daily.slice(8) + '/' + r.daily.slice(5, 7) : r.round}${r.mode === 'solo' ? '' : '/' + r.rounds}</b>`)
-  put('time', `Tempo<b>${over && !s.me.done && !s.me.out ? '–' : clock(endT - r.startAt)}</b>`)
+  put('round', `${r.daily ? L('Sfida', 'Daily') : r.mode === 'solo' ? L('Livello', 'Level') : 'Round'}<b>${r.daily ? L(r.daily.slice(8) + '/' + r.daily.slice(5, 7), r.daily.slice(5, 7) + '/' + r.daily.slice(8)) : r.round}${r.mode === 'solo' ? '' : '/' + r.rounds}</b>`)
+  put('time', `${L('Tempo', 'Time')}<b>${over && !s.me.done && !s.me.out ? '–' : clock(endT - r.startAt)}</b>`)
   put('fishes', s.maxLives ? Array.from({ length: s.maxLives }, (_, i) => `<span>${fish(i < s.lives)}</span>`).join('') : '')
   app.classList.toggle('many', r.roster.length > 3)
   put('rivals', r.mode === 'solo' ? '' : r.roster.map(id => {
     const p = s.snapOf(id), x = s.live(id), re = p?.react && Math.abs(now - p.react.t) < 4000 ? `<span class="bubble">${EMOJI.includes(p.react.e) ? p.react.e : ''}</span>` : ''
     const can = aim >= 0 && s.targets().includes(id)
-    return `<button class="rival ${s.isOnline(id) ? '' : 'off'} ${can ? 'aim' : ''}" data-a="hit" data-v="${esc(id)}"><span class="av">${cat(s.who(id).fur, x?.done ? 'felice' : x?.out ? 'ko' : 'ok')}</span><div><div class="nm">${id === pid ? 'Tu' : esc(s.who(id).name)}</div><div class="sub">${s.isOnline(id) ? progress(s, id, x) : 'via'}</div></div>${re}</button>`
+    return `<button class="rival ${s.isOnline(id) ? '' : 'off'} ${can ? 'aim' : ''}" data-a="hit" data-v="${esc(id)}"><span class="av">${cat(s.who(id).fur, x?.done ? 'felice' : x?.out ? 'ko' : 'ok')}</span><div><div class="nm">${id === pid ? L('Tu', 'You') : esc(s.who(id).name)}</div><div class="sub">${s.isOnline(id) ? progress(s, id, x) : L('via', 'away')}</div></div>${re}</button>`
   }).join(''))
   const found = new Map([...cats].map(([c, id]) => [g.reg[c], id]))
   put('tab', g.pal.map((p, k) => `<span>${found.has(k) ? cat(s.who(found.get(k)!).fur, 'felice') : earShape(`var(--c${p})`)}</span>`).join(''))
@@ -334,7 +345,7 @@ function drawPlay() {
     }
     el.classList.toggle('target', target.has(i)); el.classList.toggle('focus', focus.has(i))
     el.classList.toggle('own', r.mode === 'conquista' && owner === pid)
-    const lab = `Riga ${(i / g.n | 0) + 1}, colonna ${i % g.n + 1}, ${COLOR_NAMES[g.pal[g.reg[i]]]}${owner !== undefined ? ', gatto' : xs.has(i) ? ', X' : ''}`
+    const lab = `${L('Riga', 'Row')} ${(i / g.n | 0) + 1}, ${L('colonna', 'column')} ${i % g.n + 1}, ${COLOR_NAMES[g.pal[g.reg[i]]]}${owner !== undefined ? L(', gatto', ', cat') : xs.has(i) ? ', X' : ''}`
     if (el.getAttribute('aria-label') !== lab) el.setAttribute('aria-label', lab)
   }
 
@@ -347,11 +358,11 @@ function drawPlay() {
   heard.curses = curses.length
   let veil = ''
   if (!over) {
-    if (!s.playing) veil = `<div class="veil"><p>Partita in corso.<br>Entri dal prossimo round.</p></div>`
-    else if (wait > 0) veil = `<div class="veil"><b>${Math.ceil(wait / 1000)}</b>${now > r.startAt ? '<p>Sei in testa: gli altri hanno un po\' di vantaggio.</p>' : ''}</div>`
-    else if (s.blockedUntil > now) veil = `<div class="veil light"><b>${Math.ceil((s.blockedUntil - now) / 1000)}</b><p>Fermo!</p></div>`
-    else if (r.mode !== 'solo' && s.me.done) veil = `<div class="veil light"><p><strong>Finito!</strong><br>Aspettiamo gli altri${s.deadline ? `, ancora ${clock(s.deadline - now)}` : ''}.</p></div>`
-    else if (r.mode !== 'solo' && s.me.out) veil = `<div class="veil light"><p><strong>Pesciolini finiti</strong><br>Ogni errore ne costa uno: per questo round sei fuori. Aspetta gli altri.</p></div>`
+    if (!s.playing) veil = `<div class="veil"><p>${L('Partita in corso.<br>Entri dal prossimo round.', 'Round in progress.<br>You join from the next one.')}</p></div>`
+    else if (wait > 0) veil = `<div class="veil"><b>${Math.ceil(wait / 1000)}</b>${now > r.startAt ? `<p>${L('Sei in testa: gli altri hanno un po\' di vantaggio.', 'You are ahead: the others get a head start.')}</p>` : ''}</div>`
+    else if (s.blockedUntil > now) veil = `<div class="veil light"><b>${Math.ceil((s.blockedUntil - now) / 1000)}</b><p>${L('Fermo!', 'Frozen!')}</p></div>`
+    else if (r.mode !== 'solo' && s.me.done) veil = `<div class="veil light"><p><strong>${s.me.errs.length ? L('Finito!', 'Done!') : L('Finito senza errori!', 'Done with no mistakes!')}</strong><br>${L('Aspettiamo gli altri', 'Waiting for the others')}${s.deadline ? L(', ancora ', ', time left: ') + clock(s.deadline - now) : ''}.</p></div>`
+    else if (r.mode !== 'solo' && s.me.out) veil = `<div class="veil light"><p><strong>${L('Pesciolini finiti', 'Out of fish')}</strong><br>${L('Ogni errore ne costa uno: per questo round sei fuori. Aspetta gli altri.', 'Each mistake costs one: you are out for this round. Wait for the others.')}</p></div>`
     for (const c of curses) {
       let h = 0; for (const ch of c.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0
       if (c.p === 'nebbia') veil += `<div class="fog" style="left:${8 + h % 36}%;top:${8 + (h >>> 8) % 36}%;width:46%;height:46%">${icons.nebbia}</div>`
@@ -363,54 +374,57 @@ function drawPlay() {
   let note = ''
   const from = curses[0] && s.snapOf(curses[0].from)?.name
   if (flash.until > Date.now()) note = `<b>${esc(flash.s)}</b>`
-  else if (tip) note = `${tip.text} <b>${tip.kind === 'cat' ? 'Metti il gatto' : 'Metti la X'} dove vedi il bordo rosa.</b>`
-  else if (aim >= 0) note = s.targets().length ? 'Tocca chi vuoi colpire, qui sopra.' : 'Al momento non c\'è nessuno da colpire.'
-  else if (from) note = `${esc(from)} ${{ nebbia: 'ti ha mandato la nebbia', gatto: 'ti ha mandato il suo gatto a passeggio', sbiadito: 'ti ha scolorito la griglia' }[curses[0].p]}. Passa tra poco!`
-  else if (s.deadline && !s.me.done && !s.me.out && !over) note = `Qualcuno ha finito: ti restano ${clock(s.deadline - now)}`
-  else if (net && !net.connected) note = 'Connessione persa, sto riprovando. Puoi continuare a giocare.'
-  else if (r.mode === 'conquista' && !over && !cats.size) note = 'Prendi più zone degli altri.'
+  else if (tip) note = `${tip.text} <b>${tip.kind === 'cat' ? L('Metti il gatto dove vedi il bordo rosa.', 'Place the cat where you see the pink border.') : L('Metti la X dove vedi il bordo rosa.', 'Place an X where you see the pink border.')}</b>`
+  else if (aim >= 0) note = s.targets().length ? L('Tocca chi vuoi colpire, qui sopra.', 'Tap your target, up above.') : L('Al momento non c\'è nessuno da colpire.', 'There is nobody to prank right now.')
+  else if (from) note = `${esc(from)} ${L({ nebbia: 'ti ha mandato la nebbia', gatto: 'ti ha mandato il suo gatto a passeggio', sbiadito: 'ti ha scolorito la griglia' }, { nebbia: 'sent you some fog', gatto: 'sent a cat for a walk on your grid', sbiadito: 'faded your colors' })[curses[0].p]}. ${L('Passa tra poco!', 'It will pass soon!')}`
+  else if (s.deadline && !s.me.done && !s.me.out && !over) note = `${L('Qualcuno ha finito: ti restano', 'Someone has finished. Time left:')} ${clock(s.deadline - now)}`
+  else if (net && !net.connected) note = L('Connessione persa, sto riprovando. Puoi continuare a giocare.', 'Connection lost, trying again. You can keep playing.')
+  else if (r.mode === 'conquista' && !over && !cats.size) note = L('Prendi più zone degli altri.', 'Claim more areas than the others.')
   put('note', note)
   $('note')!.hidden = !note && r.mode === 'dispetti' && s.powers.length > 0
   put('powers', r.mode !== 'dispetti' || over ? '' : s.powers.map((p, i) => `<button class="power" data-a="aim" data-v="${i}" aria-pressed="${aim === i}"><span>${icons[p]}</span>${POWERS[p]}</button>`).join(''))
   const h = s.helps(), dis = (k: number) => !s.canPlay || k <= 0 ? 'disabled' : ''
-  const helpers = r.mode === 'conquista' ? '' : `<button class="help" data-a="bulb" aria-label="Suggerimento, ne hai ${h.bulb}" ${dis(h.bulb)}>${icons.bulb}<em>${h.bulb}</em></button><button class="help" data-a="mouse" aria-label="Segna le X ovvie, ne hai ${h.mouse}" ${dis(h.mouse)}>${icons.mouse}<em>${h.mouse}</em></button><button class="help" data-a="cat" aria-label="Trova un gatto, ne hai ${h.cat}" ${dis(h.cat)}>${cat(profile.fur, 'felice')}<em>${h.cat}</em></button>`
-  put('helps', `<button class="help tool" data-a="tool" aria-label="${tool === 'x' ? 'Un tocco mette la X. Cambia: un tocco mette il gatto' : 'Un tocco mette il gatto. Cambia: un tocco mette la X'}" aria-pressed="${tool === 'gatto'}">${tool === 'x' ? `<i>${cross}</i>` : cat(profile.fur)}</button>` + helpers + `<button class="help" data-a="undo" aria-label="Annulla" ${dis(s.undoStack.some(u => u.cells.length) ? 1 : 0)}>${icons.undo}</button>`)
-  put('reacts', r.mode === 'solo' ? '' : EMOJI.map(e => `<button data-a="react" data-v="${e}" aria-label="Reazione ${e}">${e}</button>`).join(''))
+  const helpers = r.mode === 'conquista' ? '' : `<button class="help" data-a="bulb" aria-label="${L('Suggerimento, ne hai', 'Hint, you have')} ${h.bulb}" ${dis(h.bulb)}>${icons.bulb}<em>${h.bulb}</em></button><button class="help" data-a="mouse" aria-label="${L('Segna le X ovvie, ne hai', 'Mark the obvious Xs, you have')} ${h.mouse}" ${dis(h.mouse)}>${icons.mouse}<em>${h.mouse}</em></button><button class="help" data-a="cat" aria-label="${L('Trova un gatto, ne hai', 'Find a cat, you have')} ${h.cat}" ${dis(h.cat)}>${cat(profile.fur, 'felice')}<em>${h.cat}</em></button>`
+  put('helps', `<button class="help tool" data-a="tool" aria-label="${tool === 'x' ? L('Un tocco mette la X. Cambia: un tocco mette il gatto', 'One tap places an X. Switch to cats') : L('Un tocco mette il gatto. Cambia: un tocco mette la X', 'One tap places a cat. Switch to Xs')}" aria-pressed="${tool === 'gatto'}">${tool === 'x' ? `<i>${cross}</i>` : cat(profile.fur)}</button>` + helpers + `<button class="help" data-a="undo" aria-label="${L('Annulla', 'Undo')}" ${dis(s.undoStack.some(u => u.cells.length) ? 1 : 0)}>${icons.undo}</button>`)
+  put('reacts', r.mode === 'solo' ? '' : EMOJI.map(e => `<button data-a="react" data-v="${e}" aria-label="${L('Reazione', 'Reaction')} ${e}">${e}</button>`).join(''))
 
   let sheet = ''
-  if (helpOpen) sheet = `<div class="sheet"><div role="dialog" aria-label="Regole"><h1>${r.mode === 'solo' ? 'Regole' : MODES[r.mode][0]}</h1>${r.mode === 'solo' ? '' : `<p>${MODES[r.mode][1]}</p>`}<div class="panel">${rules}<br><ul class="rules"><li><b>Lampadina:</b> spiega la prossima mossa.</li><li><b>Topolino:</b> mette le X attorno ai gatti già trovati.</li><li><b>Gatto:</b> ne trova uno per te.</li><li><b>Freccia:</b> annulla le ultime X.</li><li><b>Il primo pulsante</b> sceglie se un tocco mette la X o il gatto.</li></ul></div><div class="panel suoni">${soundSwitch()}</div><button class="btn main" data-a="help">Ho capito</button>${s.leading && r.mode !== 'solo' && !over ? '<button class="btn" data-a="close">Chiudi questo round</button>' : ''}</div></div>`
-  else if (over) sheet = peek ? '<div class="peek"><button class="btn main" data-a="peek">Torna al risultato</button></div>' : resultHtml(s)
+  if (helpOpen) sheet = `<div class="sheet"><div role="dialog" aria-label="${L('Regole', 'Rules')}"><h1>${r.mode === 'solo' ? L('Regole', 'Rules') : MODES[r.mode][0]}</h1>${r.mode === 'solo' ? '' : `<p>${MODES[r.mode][1]}</p>`}<div class="panel">${rules}<br>${helpRules}</div><div class="panel suoni">${soundSwitch()}</div><button class="btn main" data-a="help">${L('Ho capito', 'Got it')}</button>${s.leading && r.mode !== 'solo' && !over ? `<button class="btn" data-a="close">${L('Chiudi questo round', 'End this round')}</button>` : ''}</div></div>`
+  else if (over) sheet = peek ? `<div class="peek"><button class="btn main" data-a="peek">${L('Torna al risultato', 'Back to the result')}</button></div>` : resultHtml(s)
   put('sheet', sheet)
 }
 const solvedByMe = (s: Session) => s.cats().size === s.room!.n
 
 function board(s: Session, plus: Record<string, number> | null) {
   const r = s.room!
-  return Object.entries(r.scores).sort((a, b) => b[1] - a[1]).map(([id, v]) => { const p = s.who(id); return `<div class="score"><span class="av">${cat(p.fur, plus?.[id] ? 'felice' : 'ok')}</span><span class="nm">${esc(p.name)}</span>${plus ? `<span class="plus">${plus[id] ? '+' + plus[id] : ''}</span>` : ''}<span class="tot">${v}</span></div>`}).join('')
+  return Object.entries(r.scores).sort((a, b) => b[1] - a[1]).map(([id, v]) => { const p = s.who(id); return `<div class="score"><span class="av">${cat(p.fur, plus?.[id] ? 'felice' : 'ok')}</span><span class="nm">${esc(p.name)}${plus && r.last?.clean?.includes(id) ? ` <span class="pulito" aria-label="${L('senza errori', 'no mistakes')}">${fish(true)}</span>` : ''}</span>${plus ? `<span class="plus">${plus[id] ? '+' + plus[id] : ''}</span>` : ''}<span class="tot">${v}</span></div>`}).join('')
 }
 function resultHtml(s: Session) {
   const r = s.room!, x = r.last!
-  const name = (id?: string) => id === pid ? 'Hai vinto tu' : `Vince ${esc(s.who(id ?? '').name)}`
+  const name = (id?: string) => id === pid ? L('Hai vinto tu', 'You win') : L(`Vince ${esc(s.who(id ?? '').name)}`, `${esc(s.who(id ?? '').name)} wins`)
   let title: string, body: string, btn: string
+  const spotless = x.ok && !!x.clean?.length
+  const star = spotless ? `<p class="clean">${fish(true)} ${L('Nessun errore!', 'No mistakes!')}</p>` : ''
+  const gift = spotless ? L(' Al prossimo livello hai un pesciolino in più.', ' You get an extra fish on the next level.') : ''
   if (r.daily) {
-    title = x.ok ? 'Sfida del giorno fatta!' : 'Pesciolini finiti'
-    body = x.ok ? `<p>Ci hai messo ${clock(s.me.done - r.startAt)}. Manda il tempo agli altri: la griglia di oggi è uguale per tutti.</p>` : '<p>Puoi riprovare: il tempo riparte da zero.</p>'
-    btn = x.ok ? '<button class="btn main" data-a="sharedaily">Manda il tuo tempo</button><button class="btn" data-a="leave">Torna all\'inizio</button>' : '<button class="btn main" data-a="retry">Riprova</button>'
+    title = x.ok ? L('Sfida del giorno fatta!', 'Daily challenge done!') : L('Pesciolini finiti', 'Out of fish')
+    body = x.ok ? `${star}<p>${L(`Ci hai messo ${clock(s.me.done - r.startAt)}. Manda il tempo agli altri: la griglia di oggi è uguale per tutti.`, `Your time: ${clock(s.me.done - r.startAt)}. Send it to the others: today's grid is the same for everyone.`)}</p>` : `<p>${L('Puoi riprovare: il tempo riparte da zero.', 'You can try again: the clock restarts from zero.')}</p>`
+    btn = x.ok ? `<button class="btn main" data-a="sharedaily">${L('Manda il tuo tempo', 'Send your time')}</button><button class="btn" data-a="leave">${L('Torna all\'inizio', 'Back to start')}</button>` : `<button class="btn main" data-a="retry">${L('Riprova', 'Try again')}</button>`
   } else if (r.mode === 'solo') {
-    title = x.ok ? 'Risolto!' : 'Pesciolini finiti'
-    body = x.ok ? `<p>Livello ${r.round} in ${clock(s.me.done - r.startAt)}.</p>` : '<p>Riprova con la stessa griglia.</p>'
-    btn = `<button class="btn main" data-a="${x.ok ? 'level' : 'retry'}">${x.ok ? 'Prossimo livello' : 'Riprova'}</button>`
+    title = x.ok ? L('Risolto!', 'Solved!') : L('Pesciolini finiti', 'Out of fish')
+    body = x.ok ? `${star}<p>${L('Livello', 'Level')} ${r.round} ${L('in', 'in')} ${clock(s.me.done - r.startAt)}.${gift}</p>` : `<p>${L('Riprova con la stessa griglia.', 'Try the same grid again.')}</p>`
+    btn = `<button class="btn main" data-a="${x.ok ? 'level' : 'retry'}">${x.ok ? L('Prossimo livello', 'Next level') : L('Riprova', 'Try again')}</button>`
   } else {
-    if (r.mode === 'coop') { title = x.ok ? 'Livello superato' : 'Pesciolini finiti'; body = `<p>${r.passed} ${r.passed === 1 ? 'livello superato' : 'livelli superati'} su ${r.rounds}.</p>` }
+    if (r.mode === 'coop') { title = x.ok ? L('Livello superato', 'Level cleared') : L('Pesciolini finiti', 'Out of fish'); body = `${star}<p>${passedText(r.passed, r.rounds)}.${r.round < r.rounds ? gift : ''}</p>` }
     else {
       const top = Math.max(...Object.values(x.pts), 0), tie = Object.values(x.pts).filter(v => v === top).length > 1
-      title = !x.ok ? 'Nessuno ce l\'ha fatta' : tie ? 'Round in parità' : name(x.order[0])
-      body = `<div class="panel">${board(s, x.pts)}</div>`
+      title = !x.ok ? L('Nessuno ce l\'ha fatta', 'Nobody made it') : tie ? L('Round in parità', 'Round tied') : name(Object.keys(x.pts).find(id => x.pts[id] === top))
+      body = `<div class="panel">${board(s, x.pts)}</div>${x.clean?.length ? `<p class="muted">${fish(true)} ${L('senza errori', 'no mistakes')}: +${cleanBonus(r.mode, r.roster.length)}</p>` : ''}`
     }
     const last = r.round >= r.rounds || (r.mode === 'coop' && !x.ok)
-    btn = s.leading ? `<button class="btn main" data-a="next">${last ? 'Vai al finale' : 'Prossimo round'}</button>` : `<p class="muted">Il prossimo round lo fa partire ${esc(s.who(s.leader).name)}.</p>`
+    btn = s.leading ? `<button class="btn main" data-a="next">${last ? L('Vai al finale', 'See the final result') : L('Prossimo round', 'Next round')}</button>` : `<p class="muted">${L(`Il prossimo round lo fa partire ${esc(s.who(s.leader).name)}.`, `${esc(s.who(s.leader).name)} starts the next round.`)}</p>`
   }
-  return `<div class="sheet"><div role="dialog" aria-label="Risultato"><h1>${title}</h1>${body}<div class="stack">${btn}<button class="btn" data-a="peek">Guarda la griglia</button></div></div></div>`
+  return `<div class="sheet"><div role="dialog" aria-label="${L('Risultato', 'Result')}"><h1>${title}</h1>${body}<div class="stack">${btn}<button class="btn" data-a="peek">${L('Guarda la griglia', 'Look at the grid')}</button></div></div></div>`
 }
 function drawFinal() {
   const s = S!, r = s.room!, lead = s.leading
@@ -419,21 +433,22 @@ function drawFinal() {
   const winners = rank.filter(x => pos(x[1]) === 1), low = rank.at(-1)![1], losers = rank.filter(x => x[1] === low)
   const nm = (id: string) => esc(s.who(id).name)
   let html: string
-  if (r.mode === 'coop') html = `<div class="hero">${rank.map(([id]) => `<span>${cat(s.who(id).fur, r.passed ? 'felice' : 'ko')}</span>`).join('')}</div><h1>${r.passed === r.rounds ? 'Tutti i livelli superati!' : `${r.passed} ${r.passed === 1 ? 'livello superato' : 'livelli superati'} su ${r.rounds}`}</h1><p>${r.passed === r.rounds ? 'Provate la difficoltà più alta.' : 'I pesciolini erano in comune: la colpa è di tutti.'}</p>`
+  if (r.mode === 'coop') html = `<div class="hero">${rank.map(([id]) => `<span>${cat(s.who(id).fur, r.passed ? 'felice' : 'ko')}</span>`).join('')}</div><h1>${r.passed === r.rounds ? L('Tutti i livelli superati!', 'All levels cleared!') : passedText(r.passed, r.rounds)}</h1><p>${r.passed === r.rounds ? L('Provate la difficoltà più alta.', 'Try a harder difficulty.') : L('I pesciolini erano in comune: la colpa è di tutti.', 'You shared the fish, so you share the blame.')}</p>`
   else {
     const show = rank.slice(0, 3), order = show.length === 3 ? [show[1], show[0], show[2]] : show
-    html = `<h1>${winners.length > 1 ? `Parità tra ${winners.map(x => nm(x[0])).join(' e ')}` : winners[0][0] === pid ? 'Hai vinto tu!' : `Ha vinto ${nm(winners[0][0])}`}</h1>
-    <div class="podium">${order.map(([id, v]) => `<div><div class="av">${cat(s.who(id).fur, pos(v) === 1 ? 'felice' : 'ok')}</div><div class="nm">${nm(id)}</div><div class="step" style="height:${[120, 90, 68][pos(v) - 1]}px">${v}<small>${v === 1 ? 'punto' : 'punti'}</small></div></div>`).join('')}</div>
+    html = `<h1>${winners.length > 1 ? L(`Parità tra ${winners.map(x => nm(x[0])).join(' e ')}`, `Tie between ${winners.map(x => nm(x[0])).join(' and ')}`) : winners[0][0] === pid ? L('Hai vinto tu!', 'You win!') : L(`Ha vinto ${nm(winners[0][0])}`, `${nm(winners[0][0])} wins!`)}</h1>
+    <div class="podium">${order.map(([id, v]) => `<div><div class="av">${cat(s.who(id).fur, pos(v) === 1 ? 'felice' : 'ok')}</div><div class="nm">${nm(id)}</div><div class="step" style="height:${[120, 90, 68][pos(v) - 1]}px">${v}<small>${v === 1 ? L('punto', 'point') : L('punti', 'points')}</small></div></div>`).join('')}</div>
     ${rank.length > 3 ? `<div class="panel">${board(s, null)}</div>` : ''}
-    ${r.stake && winners.length < rank.length ? `<h2>${losers.map(x => nm(x[0])).join(' e ')}, ${losers.length > 1 ? 'vi' : 'ti'} tocca:</h2><p class="stake panel">${esc(r.stake)}</p>` : ''}`
+    ${r.stake && winners.length < rank.length ? `<h2>${L(`${losers.map(x => nm(x[0])).join(' e ')}, ${losers.length > 1 ? 'vi' : 'ti'} tocca:`, `${losers.map(x => nm(x[0])).join(' and ')}, your turn to:`)}</h2><p class="stake panel">${esc(r.stake)}</p>` : ''}`
   }
-  put('final', `${html}<div class="stack">${lead ? '<button class="btn main" data-a="lobby">Rivincita</button>' : s.leader === pid ? '<p>Chi ha creato la stanza è uscito: tra pochi secondi puoi far partire tu la rivincita.</p>' : `<p>Per la rivincita aspetta ${nm(s.leader)}.</p>`}<button class="btn" data-a="leave">Esci</button></div>`)
+  put('final', `${html}<div class="stack">${lead ? `<button class="btn main" data-a="lobby">${L('Rivincita', 'Rematch')}</button>` : s.leader === pid ? `<p>${L('Chi ha creato la stanza è uscito: tra pochi secondi puoi far partire tu la rivincita.', 'The room owner has left: in a few seconds you can start the rematch.')}</p>` : `<p>${L(`Per la rivincita aspetta ${nm(s.leader)}.`, `Wait for ${nm(s.leader)} to start a rematch.`)}</p>`}<button class="btn" data-a="leave">${L('Esci', 'Leave')}</button></div>`)
 }
 
 // ---------- Comandi ----------
-function needName() {
+function needName(quiet = false) {
   const v = ($('name') as HTMLInputElement | null)?.value.trim() ?? profile.name
-  if (!v) { $('name')?.focus(); toast('Prima scrivi il tuo nome'); return false }
+  if (!v && quiet) return false
+  if (!v) { $('name')?.focus(); toast(L('Prima scrivi il tuo nome', 'Enter your name first')); return false }
   profile.name = v; store.set('name', v)
   return true
 }
@@ -442,15 +457,16 @@ app.addEventListener('click', e => {
   if (!b || b.disabled) return
   const v = b.dataset.v ?? '', s = S!
   switch (b.dataset.a) {
+    case 'lang': if (v !== lang) { needName(true); store.set('lang', v); location.reload() } break
     case 'fur': profile.fur = +v; store.set('fur', v); app.querySelectorAll('.furs button').forEach((x, i) => x.setAttribute('aria-pressed', String(i === +v))); break
     case 'create': if (needName()) enter(newSecret(), true); break
     case 'join': if (needName()) enter(linkSecret() || store.get('last')!, false); break
     case 'daily': if (needName()) daily(); break
     case 'sharedaily': shareDaily(); break
-    case 'close': if (confirm('Chiudere il round per tutti? Contano i punti fatti fin qui.')) { helpOpen = false; s.closeRound() } break
+    case 'close': if (confirm(L('Chiudere il round per tutti? Contano i punti fatti fin qui.', 'End the round for everyone? Points earned so far will count.'))) { helpOpen = false; s.closeRound() } break
     case 'solo': if (needName()) solo(); break
-    case 'leave': if (!s?.room || s.room.phase !== 'play' || s.room.mode === 'solo' || confirm('Esci dalla partita? Puoi rientrare dallo stesso link.')) leave(); break
-    case 'net': alert(net ? `Servizi di collegamento (ne basta uno, lo stesso per tutti):\n\n${net.report().join('\n')}` : 'Collegamento in corso'); break
+    case 'leave': if (!s?.room || s.room.phase !== 'play' || s.room.mode === 'solo' || confirm(L('Esci dalla partita? Puoi rientrare dallo stesso link.', 'Leave the match? You can come back with the same link.'))) leave(); break
+    case 'net': alert(net ? `${L('Servizi di collegamento (ne basta uno, lo stesso per tutti):', 'Connection services (one is enough, the same for everyone):')}\n\n${net.report().join('\n')}` : L('Collegamento in corso', 'Connecting')); break
     case 'share': share(); break
     case 'easy': s.configure({ easy: { ...s.room!.easy, [v]: !s.room!.easy[v] } }); break
     case 'mode': s.configure({ mode: v as Mode }); break
@@ -459,20 +475,20 @@ app.addEventListener('click', e => {
     case 'handicap': s.configure({ handicap: !s.room!.handicap }); break
     case 'sound': setSound(!sound); b.setAttribute('aria-checked', String(sound)); play('gatto'); break
     case 'calm': profile.calm = !profile.calm; store.set('calm', profile.calm ? '1' : '0'); s.profile({ calm: profile.calm }); break
-    case 'start': case 'next': if (net && !net.connected) { toast('Non sei collegato: riprovo da solo, attendi un attimo'); break } if (b.dataset.a === 'next') { s.next(); break } s.startMatch(); break
+    case 'start': case 'next': if (net && !net.connected) { toast(L('Non sei collegato: riprovo da solo, attendi un attimo', 'Not connected: retrying, please wait a moment')); break } if (b.dataset.a === 'next') { s.next(); break } s.startMatch(); break
     case 'lobby': s.toLobby(); break
     case 'level': s.startSolo(s.room!.round + 1); break
     case 'retry': s.retrySolo(); break
     case 'help': helpOpen = !helpOpen; draw(); break
     case 'bulb': tip = tip ? null : s.useBulb(); draw(); break
-    case 'tool': tool = tool === 'x' ? 'gatto' : 'x'; toast(tool === 'x' ? 'Ora un tocco mette la X' : 'Ora un tocco mette il gatto'); draw(); break
+    case 'tool': tool = tool === 'x' ? 'gatto' : 'x'; toast(tool === 'x' ? L('Ora un tocco mette la X', 'Now one tap places an X') : L('Ora un tocco mette il gatto', 'Now one tap places a cat')); draw(); break
     case 'peek': peek = !peek; draw(); break
-    case 'mouse': if (!s.useMouse()) toast('Nessuna X ovvia da mettere'); break
+    case 'mouse': if (!s.useMouse()) toast(L('Nessuna X ovvia da mettere', 'No obvious X to place')); break
     case 'cat': tip = null; s.useCat(); play('gatto'); break
     case 'undo': s.undo(); break
     case 'react': s.react(v); break
     case 'aim': flash.until = 0; aim = aim === +v ? -1 : +v; draw(); break
-    case 'hit': if (aim >= 0 && s.targets().includes(v)) { const i = aim; aim = -1; if (s.cast(i, v)) toast(`Dispetto a ${s.snapOf(v)?.name}!`) } break
+    case 'hit': if (aim >= 0 && s.targets().includes(v)) { const i = aim; aim = -1; if (s.cast(i, v)) toast(L(`Dispetto a ${s.snapOf(v)?.name}!`, `Prank on ${s.snapOf(v)?.name}!`)) } break
   }
 })
 app.addEventListener('change', e => {

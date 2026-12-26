@@ -1,12 +1,13 @@
+import { L } from './i18n'
 // Disegni originali, tutti in SVG.
 export interface Fur { name: string; base: string; dark: string; muzzle: string; ink: string; kind: 'tigrato' | 'maschera' | 'macchie' | 'liscio' }
 export const FURS: Fur[] = [
-  { name: 'Rosso', base: '#f0964a', dark: '#c9682a', muzzle: '#fff1df', ink: '#4a2a1c', kind: 'tigrato' },
-  { name: 'Grigio', base: '#9aa3b2', dark: '#667085', muzzle: '#f1f3f7', ink: '#2c3140', kind: 'tigrato' },
-  { name: 'Siamese', base: '#f3e3cd', dark: '#6b4a3c', muzzle: '#6b4a3c', ink: '#2f6fb0', kind: 'maschera' },
-  { name: 'Calico', base: '#fffaf2', dark: '#e58b3f', muzzle: '#ffffff', ink: '#3b2a26', kind: 'macchie' },
-  { name: 'Nero', base: '#3f3b47', dark: '#29262f', muzzle: '#57525f', ink: '#ffd45c', kind: 'liscio' },
-  { name: 'Lilla', base: '#cbb4dc', dark: '#9a7bb4', muzzle: '#f7effc', ink: '#43305a', kind: 'liscio' },
+  { name: L('Rosso', 'Ginger'), base: '#f0964a', dark: '#c9682a', muzzle: '#fff1df', ink: '#4a2a1c', kind: 'tigrato' },
+  { name: L('Grigio', 'Gray'), base: '#9aa3b2', dark: '#667085', muzzle: '#f1f3f7', ink: '#2c3140', kind: 'tigrato' },
+  { name: L('Siamese', 'Siamese'), base: '#f3e3cd', dark: '#6b4a3c', muzzle: '#6b4a3c', ink: '#2f6fb0', kind: 'maschera' },
+  { name: L('Calico', 'Calico'), base: '#fffaf2', dark: '#e58b3f', muzzle: '#ffffff', ink: '#3b2a26', kind: 'macchie' },
+  { name: L('Nero', 'Black'), base: '#3f3b47', dark: '#29262f', muzzle: '#57525f', ink: '#ffd45c', kind: 'liscio' },
+  { name: L('Lilla', 'Lilac'), base: '#cbb4dc', dark: '#9a7bb4', muzzle: '#f7effc', ink: '#43305a', kind: 'liscio' },
 ]
 export type Mood = 'ok' | 'felice' | 'ko'
 

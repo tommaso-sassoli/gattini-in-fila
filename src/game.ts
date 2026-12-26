@@ -1,9 +1,11 @@
 // Regole, risolutore, generatore e aiuti. Nessuna dipendenza da DOM o rete.
 
+import { L } from './i18n'
+
 /** reg: zona (0..n-1) di ogni casella; pal: colore (0..9) di ogni zona. */
 export interface Grid { n: number; reg: number[]; pal: number[] }
 
-export const COLOR_NAMES = ['marrone', 'arancione', 'gialla', 'verde', 'ottanio', 'celeste', 'blu', 'viola', 'magenta', 'rosa']
+export const COLOR_NAMES = L(['marrone', 'arancione', 'gialla', 'verde', 'ottanio', 'celeste', 'blu', 'viola', 'magenta', 'rosa'], ['brown', 'orange', 'yellow', 'green', 'teal', 'light blue', 'blue', 'purple', 'magenta', 'pink'])
 
 export type Rng = () => number
 export function mulberry32(a: number): Rng {
@@ -60,9 +62,9 @@ interface Unit { cells: number[]; name: string }
 
 function unitsOf(g: Grid): Unit[] {
   const { n, reg } = g, us: Unit[] = []
-  for (let k = 0; k < n; k++) us.push({ cells: [], name: `la zona ${COLOR_NAMES[g.pal[k]]}` })
-  for (let r = 0; r < n; r++) us.push({ cells: [], name: `la riga ${r + 1}` })
-  for (let c = 0; c < n; c++) us.push({ cells: [], name: `la colonna ${c + 1}` })
+  for (let k = 0; k < n; k++) us.push({ cells: [], name: L(`la zona ${COLOR_NAMES[g.pal[k]]}`, `the ${COLOR_NAMES[g.pal[k]]} area`) })
+  for (let r = 0; r < n; r++) us.push({ cells: [], name: L(`la riga ${r + 1}`, `row ${r + 1}`) })
+  for (let c = 0; c < n; c++) us.push({ cells: [], name: L(`la colonna ${c + 1}`, `column ${c + 1}`) })
   for (let i = 0; i < n * n; i++) {
     us[reg[i]].cells.push(i)
     us[n + ((i / n) | 0)].cells.push(i)
@@ -106,21 +108,21 @@ export class Deducer {
     if (open.some(u => u.left.length === 0)) return null
 
     for (const u of open) if (u.left.length === 1)
-      return { kind: 'cat', cells: u.left, focus: u.all, level: 1, text: `Per ${u.name} resta una sola casella libera: il gatto va lì.` }
+      return { kind: 'cat', cells: u.left, focus: u.all, level: 1, text: L(`Per ${u.name} resta una sola casella libera: il gatto va lì.`, `Only one square is left for ${u.name}: the cat goes there.`) }
 
     // Una zona chiusa in una sola riga o colonna, e viceversa.
     for (const u of open) for (const v of open) {
       if (u === v || (u.idx < n) === (v.idx < n)) continue
       if (!u.left.every(c => v.all.includes(c))) continue
       const cells = v.left.filter(c => !u.all.includes(c))
-      if (cells.length) return { kind: 'cross', cells, focus: u.left, level: 2, text: `Il gatto per ${u.name} sta di sicuro dentro ${v.name}: le altre caselle vanno escluse.` }
+      if (cells.length) return { kind: 'cross', cells, focus: u.left, level: 2, text: L(`Il gatto per ${u.name} sta di sicuro dentro ${v.name}: le altre caselle vanno escluse.`, `The cat for ${u.name} must be inside ${v.name}, so rule out the other squares there.`) }
     }
 
     // Un gatto qui toglierebbe ogni possibilità a un'altra zona, riga o colonna.
     for (const u of open) {
       const cells: number[] = []
       for (let i = 0; i < cand.length; i++) if (cand[i] && !u.all.includes(i) && u.left.every(c => sees(g, i, c))) cells.push(i)
-      if (cells.length) return { kind: 'cross', cells, focus: u.left, level: 3, text: `Un gatto nelle caselle segnate non lascerebbe più posto per ${u.name}.` }
+      if (cells.length) return { kind: 'cross', cells, focus: u.left, level: 3, text: L(`Un gatto nelle caselle segnate non lascerebbe più posto per ${u.name}.`, `A cat on any marked square would leave no room for ${u.name}.`) }
     }
 
     // k zone chiuse in k righe/colonne, e viceversa.
@@ -128,7 +130,7 @@ export class Deducer {
     for (const base of [n, 2 * n]) {
       const lines = open.filter(u => u.idx >= base && u.idx < base + n)
       const lineOf = (c: number) => base === n ? (c / n) | 0 : c % n
-      const what = base === n ? 'righe' : 'colonne'
+      const what = base === n ? L('righe', 'rows') : L('colonne', 'columns')
       const regMask = new Map(regs.map(u => [u.idx, u.left.reduce((m, c) => m | (1 << lineOf(c)), 0)]))
       const lineMask = new Map(lines.map(u => [u.idx - base, u.left.reduce((m, c) => m | (1 << g.reg[c]), 0)]))
       for (let k = 2; k <= Math.min(4, regs.length - 1); k++) {
@@ -138,7 +140,7 @@ export class Deducer {
           const cells = lines.filter(u => m & (1 << (u.idx - base))).flatMap(u => u.left.filter(c => !set.includes(g.reg[c])))
           if (cells.length) return {
             kind: 'cross', cells, level: 4, focus: regs.filter(u => set.includes(u.idx)).flatMap(u => u.left),
-            text: `Le zone ${set.map(x => COLOR_NAMES[g.pal[x]]).join(', ')} occupano da sole ${k} ${what}: lì non c'è posto per altri colori.`,
+            text: L(`Le zone ${set.map(x => COLOR_NAMES[g.pal[x]]).join(', ')} occupano da sole ${k} ${what}: lì non c'è posto per altri colori.`, `The ${set.map(x => COLOR_NAMES[g.pal[x]]).join(', ')} areas fill ${k} ${what} by themselves, so no other color fits there.`),
           }
         }
         for (const set of combos([...lineMask.keys()], k)) {
@@ -147,7 +149,7 @@ export class Deducer {
           const cells = regs.filter(u => m & (1 << u.idx)).flatMap(u => u.left.filter(c => !set.includes(lineOf(c))))
           if (cells.length) return {
             kind: 'cross', cells, level: 4, focus: lines.filter(u => set.includes(u.idx - base)).flatMap(u => u.left),
-            text: `Le ${what} ${set.map(x => x + 1).join(', ')} contengono solo ${k} colori: quei gatti stanno lì, non altrove.`,
+            text: L(`Le ${what} ${set.map(x => x + 1).join(', ')} contengono solo ${k} colori: quei gatti stanno lì, non altrove.`, `The ${what} ${set.map(x => x + 1).join(', ')} hold only ${k} colors, so those cats are there and nowhere else.`),
           }
         }
       }
@@ -173,7 +175,7 @@ export function rate(g: Grid): number {
 export function hint(g: Grid, solution: number[], cats: Iterable<number>, crosses: Set<number>): Step | null {
   const have = new Set(cats)
   const bad = solution.filter(c => crosses.has(c) && !have.has(c))
-  if (bad.length) return { kind: 'cat', cells: [bad[0]], focus: [bad[0]], level: 1, text: 'Attenzione, questa X è sbagliata: qui c\'è un gatto.' }
+  if (bad.length) return { kind: 'cat', cells: [bad[0]], focus: [bad[0]], level: 1, text: L('Attenzione, questa X è sbagliata: qui c\'è un gatto.', 'Careful, this X is wrong: there is a cat here.') }
   const d = new Deducer(g, have)
   while (!d.done) {
     const s = d.next()

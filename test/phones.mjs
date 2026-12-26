@@ -5,9 +5,9 @@ import { pathToFileURL } from 'node:url'
 import { serve } from './server.mjs'
 const { chromium, devices } = createRequire(import.meta.url)('playwright')
 
-export async function phone(browser, srv, name, fur, hash = '', device = 'iPhone 13') {
+export async function phone(browser, srv, name, fur, hash = '', device = 'iPhone 13', locale = 'it-IT') {
   const { defaultBrowserType, ...d } = devices[device]
-  const ctx = await browser.newContext({ ...d, locale: 'it-IT' })
+  const ctx = await browser.newContext({ ...d, locale })
   await ctx.addInitScript(([b, n, f]) => {
     localStorage.setItem('gattini.brokers', JSON.stringify([b]))
     if (!localStorage.getItem('gattini.name')) { localStorage.setItem('gattini.name', n); localStorage.setItem('gattini.fur', String(f)) }

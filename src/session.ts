@@ -13,7 +13,7 @@ export const SIZES: Record<Diff, number[]> = {
   tosta: [9, 10, 10, 10, 10],
 }
 /** Quanto ragionamento deve chiedere la griglia (vedi `effort`). */
-const EFFORT: Record<Diff, [number, number]> = { morbida: [2, 9], giusta: [12, 26], tosta: [26, 99] }
+export const EFFORT: Record<Diff, [number, number]> = { morbida: [2, 9], giusta: [12, 26], tosta: [26, 99] }
 /** Da soli si parte già con un po' di ragionamento e si sale a ogni livello. */
 export const soloPlan = (level: number): { n: number; effort: [number, number] } => {
   const min = Math.min(30, 6 + (level - 1) * 1.5)
@@ -21,7 +21,10 @@ export const soloPlan = (level: number): { n: number; effort: [number, number] }
 }
 export const POWER_MS: Record<Power, number> = { nebbia: 9000, gatto: 9000, sbiadito: 8000 }
 export const BLOCK_MS = 5000
-export const LAST_CALL_MS = 90000
+/** Quanto si aspettano gli altri dopo il primo arrivato: abbastanza perché chi ragiona non resti tagliato fuori. */
+export const LAST_CALL: Record<Diff, number> = { morbida: 90000, giusta: 150000, tosta: 180000 }
+/** Punti in più a chi finisce il round senza errori. Valori scelti con test/bilancia*.ts. */
+export const cleanBonus = (mode: Mode, players: number) => mode === 'conquista' ? 3 : mode === 'gara' || mode === 'dispetti' ? (players > 2 ? 2 : 1) : 0
 const STALE_MS = 3 * 3600_000
 const ONLINE_MS = 13000
 const COUNTDOWN_MS = 4000
@@ -37,7 +40,7 @@ export interface Snap {
   done: number; out: number
   react: { e: string; t: number } | null
 }
-export interface Result { ok: boolean; pts: Record<string, number>; order: string[] }
+export interface Result { ok: boolean; pts: Record<string, number>; order: string[]; clean?: string[] }   // clean: chi non ha sbagliato mai
 export interface Room {
   v: number; by: string; host: string
   phase: 'lobby' | 'play' | 'result' | 'final'
@@ -48,6 +51,7 @@ export interface Room {
   scores: Record<string, number>; passed: number; last: Result | null
   wins: Record<string, number>                  // partite vinte da sempre in questa stanza
   names: Record<string, [string, number]>       // nome e gatto, anche di chi ora non c'è
+  gift: number                                  // pesciolini in più, vinti superando senza errori il livello prima (da soli e insieme)
   daily: string                                 // data della sfida del giorno, o ''
 }
 export interface Used { bulb: number; mouse: number; cat: number }
@@ -96,7 +100,7 @@ export function readRoom(x: unknown): Room | null {
   }
   if (x.phase === 'result' && !isObj(x.last)) return null
   const names = isObj(x.names) ? Object.fromEntries(Object.entries(x.names).filter(([, v]) => Array.isArray(v) && typeof v[0] === 'string' && num(v[1]))) : {}
-  return { ...(x as unknown as Room), wins: nums(x.wins) ? x.wins as Record<string, number> : {}, names: names as Room['names'], daily: '' }
+  return { ...(x as unknown as Room), wins: nums(x.wins) ? x.wins as Record<string, number> : {}, names: names as Room['names'], gift: x.gift === 1 ? 1 : 0, daily: '' }
 }
 
 const uid = (rnd: () => number) => Math.floor(rnd() * 2 ** 48).toString(36)
@@ -131,7 +135,7 @@ export class Session {
     const raw = env.load(store)
     if (raw) try {
       const o = JSON.parse(raw)
-      if (o.room) this.room = { wins: {}, names: {}, daily: '', ...o.room }
+      if (o.room) this.room = { wins: {}, names: {}, daily: '', gift: 0, ...o.room }
       this.me = { ...this.me, ...o.me, name, fur, calm, react: null }
       this.used = o.used; this.powers = o.powers; this.offset = o.offset ?? 0; this.seq = o.seq ?? 0
       // Da soli il tempo si ferma quando il gioco è chiuso.
@@ -236,7 +240,7 @@ export class Session {
     this.awake = -Infinity
     this.room = {
       v: 1, by: this.pid, host: this.pid, phase: 'lobby', gid: '', mode, diff: 'giusta', rounds: 5, round: 0,
-      n: 6, grid: '', startAt: 0, roster: [], delay: {}, easy: {}, handicap: true, stake: '', scores: {}, passed: 0, last: null,
+      n: 6, grid: '', startAt: 0, roster: [], delay: {}, easy: {}, handicap: true, stake: '', scores: {}, passed: 0, last: null, gift: 0,
       wins: {}, names: {}, daily: '',
     }
     this.changed()
@@ -272,7 +276,7 @@ export class Session {
   }
   private newRound(round: number, scores: Record<string, number>): Partial<Room> {
     const r = this.room!
-    const list = SIZES[r.diff]
+    const list = SIZES[r.diff], gift = (r.mode === 'solo' || r.mode === 'coop') && round > 1 && r.phase === 'result' && r.last?.ok && r.last.clean?.length ? 1 : 0
     const n = r.mode === 'solo' ? soloPlan(round).n : list[Math.min(list.length - 1, Math.floor(((round - 1) / r.rounds) * list.length))]
     const g = generate(n, mulberry32(Math.floor(this.env.random() * 2 ** 32)), ...(r.mode === 'solo' ? soloPlan(round).effort : EFFORT[r.diff]))
     const roster = this.online
@@ -282,14 +286,14 @@ export class Session {
     const delay = Object.fromEntries(roster.map(id => [id, r.handicap && r.mode !== 'coop' && r.mode !== 'solo' ? Math.min(12000, (all[id] - min) * step) : 0]))
     const names = { ...r.names }
     for (const id of roster) { const p = this.snapOf(id); if (p) names[id] = [p.name, p.fur] }
-    return { phase: 'play', round, n, names, grid: encodeGrid(g), roster, delay, scores: { ...scores, ...all }, startAt: this.now() + (r.mode === 'solo' ? 0 : COUNTDOWN_MS) }
+    return { phase: 'play', round, n, names, gift, grid: encodeGrid(g), roster, delay, scores: { ...scores, ...all }, startAt: this.now() + (r.mode === 'solo' ? 0 : COUNTDOWN_MS) }
   }
   /** Stessa griglia per tutti in quella data, senza bisogno di essere collegati. */
   startDaily(date: string) {
     let h = 7
     for (const ch of date) h = Math.imul(h, 31) + ch.charCodeAt(0) | 0
     const g = generate(9, mulberry32(h), 20, 40)
-    this.setRoom({ gid: date, daily: date, last: null, phase: 'play', round: 1, n: 9, grid: encodeGrid(g), roster: [this.pid], delay: {}, startAt: this.now() })
+    this.setRoom({ gid: date, daily: date, gift: 0, last: null, phase: 'play', round: 1, n: 9, grid: encodeGrid(g), roster: [this.pid], delay: {}, startAt: this.now() })
   }
   startSolo(level: number) { this.setRoom({ daily: '', gid: uid(this.env.random), last: null, ...this.newRound(level, {}) }) }
   retrySolo() { this.setRoom({ gid: uid(this.env.random), phase: 'play', last: null, startAt: this.now() }) }
@@ -349,8 +353,8 @@ export class Session {
   get maxLives() {
     const r = this.room!
     if (r.mode === 'conquista') return 0
-    if (r.mode === 'coop') return r.roster.some(id => r.easy[id]) ? 5 : 3
-    return r.easy[this.pid] ? 5 : 3
+    if (r.mode === 'coop') return Math.min(5, (r.roster.some(id => r.easy[id]) ? 5 : 3) + r.gift)
+    return (r.easy[this.pid] ? 5 : 3) + r.gift
   }
   get errors() {
     if (this.room!.mode !== 'coop') return this.me.errs.length
@@ -465,7 +469,7 @@ export class Session {
     const r = this.room!
     if (this.shared || r.mode === 'solo') return 0
     const d = r.roster.map(id => this.live(id)?.done ?? 0).filter(Boolean)
-    return d.length ? Math.min(...d) + LAST_CALL_MS : 0
+    return d.length ? Math.min(...d) + LAST_CALL[r.diff] : 0
   }
 
   // ---------- Fine round ----------
@@ -508,16 +512,20 @@ export class Session {
   private judge(force = false): Result | null {
     const r = this.room!, now = this.now()
     const rows = r.roster.map(id => ({ id, s: this.live(id), on: this.isOnline(id) }))
-    if (r.mode === 'solo') return this.me.done ? { ok: true, pts: {}, order: [this.pid] } : this.me.out ? { ok: false, pts: {}, order: [] } : null
+    const noErr = (id: string) => !this.live(id)?.errs.length
+    if (r.mode === 'solo') return this.me.done ? { ok: true, pts: {}, order: [this.pid], clean: r.roster.filter(noErr) } : this.me.out ? { ok: false, pts: {}, order: [] } : null
     if (this.shared) {
       const cats = this.cats()
       const count = Object.fromEntries(r.roster.map(id => [id, 0]))
       for (const id of cats.values()) count[id]++
       const order = r.roster.slice().sort((a, b) => count[b] - count[a])
+      // Insieme il merito è di tutti o di nessuno; in conquista serve almeno una zona.
+      const clean = cats.size < r.n ? [] : r.mode === 'coop' ? (this.errors ? [] : r.roster) : r.roster.filter(id => count[id] && noErr(id))
+      const zones = Object.fromEntries(r.roster.map(id => [id, count[id] + (clean.includes(id) ? cleanBonus(r.mode, r.roster.length) : 0)]))
       if (cats.size === r.n) {
         // Un attimo di attesa: potrebbe arrivare un gatto messo prima da un altro.
         const last = Math.max(...rows.flatMap(x => x.s?.cats.map(c => c.t) ?? []))
-        return force || now > last + 1200 ? { ok: true, pts: count, order } : null
+        return force || now > last + 1200 ? { ok: true, pts: zones, order, clean } : null
       }
       return force || (r.mode === 'coop' && this.lives === 0) ? { ok: r.mode === 'conquista' && cats.size > 0, pts: r.mode === 'coop' ? {} : count, order } : null
     }
@@ -530,7 +538,8 @@ export class Session {
     if (!rows.every(end) && !gone && !(winners.length && now > this.deadline) && !force) return null
     if (now < lastEnd + 800 && !force) return null
     const pts: Record<string, number> = {}
-    winners.forEach((w, i) => { pts[w.id] = Math.max(1, r.roster.length - i) })
-    return { ok: winners.length > 0, pts, order: winners.map(w => w.id) }
+    const clean = winners.map(w => w.id).filter(noErr)
+    winners.forEach((w, i) => { pts[w.id] = Math.max(1, r.roster.length - i) + (clean.includes(w.id) ? cleanBonus(r.mode, r.roster.length) : 0) })
+    return { ok: winners.length > 0, pts, order: winners.map(w => w.id), clean }
   }
 }

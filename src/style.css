@@ -93,7 +93,8 @@ main.nuovo{animation:entra .2s ease-out}
 .dimmed .cell:not(.focus):not(.target){opacity:.42}
 .cell.own:after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 3px #fff}
 .pad{position:absolute;inset:0;z-index:2;-webkit-tap-highlight-color:transparent}.pad input{position:absolute;width:1px;height:1px;margin:0;visibility:hidden}
-.suoni{margin-top:14px}
+.suoni,.lingua{margin-top:14px}
+.clean{font-weight:700}.clean svg,.muted>svg{width:26px;height:16px;display:inline-block;vertical-align:-2px}.pulito svg{width:24px;height:15px;display:inline-block;vertical-align:-1px}
 .board.sbiadito{filter:saturate(.1)}
 .fog{position:absolute;border-radius:40%;background:#dfe7ec;box-shadow:0 0 22px 16px #dfe7ec;z-index:3;display:grid;place-items:center;pointer-events:none}
 .fog svg{width:44%;height:44%}
