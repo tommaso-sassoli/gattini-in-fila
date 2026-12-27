@@ -60,7 +60,7 @@ const pid = store.get('pid') ?? (() => { const p = newId(); store.set('pid', p);
 const profile = { name: store.get('name') ?? '', fur: Number(store.get('fur') ?? 0), calm: store.get('calm') === '1' }
 
 let S: Session | null = null
-let view: 'home' | 'classifica' = 'home', span = 24
+let view: 'home' | 'classifica' | 'insieme' | 'opzioni' | 'regole' = 'home', span = 24
 const chart = new Classifica(store, () => profile)
 /** Ogni griglia finita conta una volta sola, in qualunque modo di gioco. */
 function count(s: Session) {
@@ -142,7 +142,7 @@ const tab = Math.random().toString(36).slice(2)
 window.addEventListener('storage', e => { if (e.key === 'gattini.tab' && net && e.newValue !== tab) { const n = net; net = null; n.close(); leave(); toast(L('Hai aperto il gioco in un\'altra scheda: continua da lì', 'The game is open in another tab: carry on there')) } })
 function leave() {
   if (net) { S?.bye(); net.close(); net = null }
-  S = null; secret = ''; tip = null; aim = -1; helpOpen = false; keepAwake(false)
+  S = null; view = 'home'; secret = ''; tip = null; aim = -1; helpOpen = false; keepAwake(false)
   history.replaceState(null, '', location.pathname + location.search)
   draw()
 }
@@ -169,7 +169,7 @@ function offerSave(text: string) {
   const x = readSave(text)
   if (!x) return false
   found = x; foundLink = saveLink(location.origin + location.pathname, x)
-  screen = ''; draw()
+  view = 'home'; screen = ''; draw()
   return true
 }
 function closeSave() { found = null; if (location.hash.startsWith('#salva=')) history.replaceState(null, '', location.pathname + location.search); screen = ''; draw() }
@@ -200,17 +200,28 @@ feedback(sound); prepare()
 function setSound(v: boolean) { sound = v; store.set('sound', v ? '1' : '0'); feedback(v); unlock() }
 for (const t of ['touchend', 'pointerup', 'click', 'keydown']) document.addEventListener(t, unlock, true)
 const soundSwitch = () => `<button class="sw" role="switch" data-a="sound" aria-checked="${sound}"><i></i><span><b>${L('Suoni e vibrazione', 'Sound and vibration')}</b></span></button>`
+const nameField = () => `<h2><label for="name">${L('Come ti chiami?', 'What is your name?')}</label></h2><input class="field" id="name" maxlength="14" autocomplete="given-name" value="${esc(profile.name)}">
+  <h2>${L('Il tuo gatto', 'Your cat')}</h2><div class="furs">${FURS.map((f, i) => `<button data-a="fur" data-v="${i}" aria-label="${f.name}" aria-pressed="${i === profile.fur}">${cat(i)}</button>`).join('')}</div>${chart.visible ? `<p class="muted sotto">${L('Nome e gatto si vedono nella classifica pubblica.', 'Your name and cat are shown on the public leaderboard.')}</p>` : ''}`
+const back = `<div class="top"><button class="round" data-a="home" aria-label="${L('Indietro', 'Back')}">${icons.back}</button></div>`
+const btn = (a: string, label: string, main = false, sub = '') => `<button class="btn${main ? ' main' : ''}" data-a="${a}">${label}${sub ? `<small>${sub}</small>` : ''}</button>`
+/** Menu: solo ciò che serve per giocare. Nome e gatto si chiedono qui la prima volta, poi stanno nelle impostazioni. */
 function homeHtml() {
-  const guest = linkSecret(), last = !guest && validSecret(store.get('last') ?? ''), done = dailyTime(), lead = guest || last
-  return `<div class="hero"><span>${figure(0)}</span><span>${figure(3, 'felice')}</span><span>${figure(1)}</span></div>
-  <h1>${TITLE}</h1><p>${guest ? L('Ti hanno invitato in una stanza. Scegli nome e gatto, poi entra.', 'You are invited to a room. Pick a name and a cat, then join.') : L('Un rompicapo di gatti da giocare insieme, ognuno dal suo telefono.', 'A cat puzzle to play together, each on your own phone.')}</p>${found ? saveHtml() : ''}
-  <h2><label for="name">${L('Come ti chiami?', 'What is your name?')}</label></h2><input class="field" id="name" maxlength="14" autocomplete="given-name" value="${esc(profile.name)}">${chart.visible ? `<p class="muted sotto">${L('Si vede nella classifica pubblica.', 'Shown on the public leaderboard.')}</p>` : ''}
-  <h2>${L('Il tuo gatto', 'Your cat')}</h2><div class="furs">${FURS.map((f, i) => `<button data-a="fur" data-v="${i}" aria-label="${f.name}" aria-pressed="${i === profile.fur}">${cat(i)}</button>`).join('')}</div>
-  <div class="stack">${lead ? `<button class="btn main" data-a="join">${guest ? L('Entra nella stanza', 'Join the room') : backText()}</button>` : ''}<button class="btn ${lead ? '' : 'main'}" data-a="create">${lead ? L('Crea un\'altra stanza', 'Create another room') : L('Crea una stanza', 'Create a room')}</button>${guest ? '' : `<button class="btn" data-a="havecode">${L('Entra con un codice', 'Join with a code')}</button><div class="codice" id="codebox" hidden><input class="field" id="roomcode" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" aria-label="${L('Codice della stanza', 'Room code')}" placeholder="${L('Codice', 'Code')}"><button class="btn main" data-a="entercode">${L('Entra', 'Join')}</button></div>`}<button class="btn" data-a="timed">${L('Sfida a tempo', 'Timed challenge')}</button><button class="btn" data-a="chart">${L('Classifica', 'Leaderboard')}</button><button class="btn" data-a="daily">${L('Sfida del giorno', 'Daily challenge')}${done ? L(', fatta in ', ', solved in ') + clock(done) : ''}</button><button class="btn" data-a="solo">${L('Gioca da solo, livello', 'Play alone, level')} ${Number(store.get('level') ?? 1)}</button></div>
+  const guest = linkSecret(), last = !guest && validSecret(store.get('last') ?? ''), done = dailyTime()
+  return `<div class="menu">${profile.name ? `<button class="io" data-a="opzioni" aria-label="${L('Impostazioni', 'Settings')}"><span class="av">${cat(profile.fur)}</span><b>${esc(profile.name)}</b><i>${icons.gear}</i></button>` : ''}
+  <div class="hero"><span>${figure(0)}</span><span>${figure(3, 'felice')}</span><span>${figure(1)}</span></div><h1>${TITLE}</h1>
+  ${guest ? `<p>${L('Ti hanno invitato in una stanza.', 'You are invited to a room.')}</p>` : ''}${found ? saveHtml() : ''}${profile.name ? '' : nameField()}
+  <div class="stack">${guest ? btn('join', L('Entra nella stanza', 'Join the room'), true) + btn('nojoin', L('Vai al menu', 'Go to the menu'))
+    : !profile.name ? btn('avanti', L('Avanti', 'Next'), true) : (last ? btn('join', backText(), true) : '') + btn('insieme', L('Gioca insieme', 'Play together'), !last) + btn('solo', L('Gioca da solo', 'Play alone'), false, L('Livello', 'Level') + ' ' + myLevel()) + btn('daily', L('Sfida del giorno', 'Daily challenge'), false, done ? L('Fatta in ', 'Solved in ') + clock(done) : '')}</div>
+  ${guest || !profile.name ? '' : `<div class="sotto-menu"><button data-a="chart">${L('Classifica', 'Leaderboard')}</button><button data-a="regole">${L('Come si gioca', 'How to play')}</button></div>`}</div>`
+}
+const togetherHtml = () => `${back}<h1>${L('Gioca insieme', 'Play together')}</h1>
+  <div class="stack">${btn('create', L('Crea una stanza', 'Create a room'), true, L('Si gioca nello stesso momento', 'Everyone plays at the same time'))}${btn('timed', L('Sfida a tempo', 'Timed challenge'), false, L('Ognuno quando vuole: vince chi fa più punti', 'Play whenever you like: most points wins'))}</div>
+  <h2><label for="roomcode">${L('Hai un codice?', 'Have a code?')}</label></h2><div class="codice"><input class="field" id="roomcode" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="${L('Codice', 'Code')}"><button class="btn main" data-a="entercode">${L('Entra', 'Join')}</button></div>`
+const settingsHtml = () => `${back}<h1>${L('Impostazioni', 'Settings')}</h1>${nameField()}
   <div class="panel suoni">${soundSwitch()}</div><div class="seg lingua" role="radiogroup" aria-label="Lingua / Language">${opt('lang', 'it', 'Italiano', lang === 'it', false)}${opt('lang', 'en', 'English', lang === 'en', false)}</div>
   <h2>${L('I tuoi progressi', 'Your progress')}</h2><p class="muted">${L('Si salvano da soli su questo telefono. Con il link li ritrovi anche altrove.', 'They are saved on this phone automatically. With the link you can get them back anywhere.')}</p>
-  <div class="stack progressi"><button class="btn" data-a="save">${L('Salva con un link', 'Save with a link')}</button><button class="btn" data-a="havelink">${L('Ho già un link', 'I have a link')}</button><input class="field" id="savelink" hidden autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${L('Incolla qui il link', 'Paste the link here')}" placeholder="${L('Incolla qui il link', 'Paste the link here')}"></div><h2>${L('Regole', 'Rules')}</h2>${rules}`
-}
+  <div class="stack progressi">${btn('save', L('Salva con un link', 'Save with a link'))}${btn('havelink', L('Ho già un link', 'I have a link'))}<input class="field" id="savelink" hidden autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${L('Incolla qui il link', 'Paste the link here')}" placeholder="${L('Incolla qui il link', 'Paste the link here')}"></div>`
+const rulesHtml = () => `${back}<h1>${L('Come si gioca', 'How to play')}</h1><div class="panel stack">${rules}</div><h2>${L('Gli aiuti', 'The helpers')}</h2><div class="panel">${helpRules}</div>`
 /** Se la stanza di prima ha una sfida a tempo in corso, lo si vede già da qui. */
 function backText() {
   try {
@@ -262,7 +273,7 @@ function draw() {
     if (want === 'final' && screen.startsWith('play')) play('finale')
     screen = want; flash.until = 0; $('toast')!.className = ''; tip = null; aim = -1; stroke.on = false; tap.c = -1; peek = false; tool = 'x'
     app.className = (r?.mode === 'solo' ? 'solo ' : '') + (want.startsWith('play') ? 'play' : '')
-    app.innerHTML = want === 'home' ? homeHtml() : want === 'classifica' ? chartHtml : want === 'wait' ? `<div class="top"><button class="round" data-a="leave" aria-label="${L('Esci', 'Leave')}">${icons.back}</button><button id="net" data-a="net"></button></div><div class="hero"><span>${figure(profile.fur)}</span></div><h1>${L('Cerco la stanza', 'Looking for the room')}</h1><p id="waitmsg"></p>` : want === 'lobby' ? lobbyHtml : want === 'final' ? '<div id="final"></div>' : playHtml
+    app.innerHTML = want === 'home' ? homeHtml() : want === 'classifica' ? chartHtml : want === 'insieme' ? togetherHtml() : want === 'opzioni' ? settingsHtml() : want === 'regole' ? rulesHtml() : want === 'wait' ? `<div class="top"><button class="round" data-a="leave" aria-label="${L('Esci', 'Leave')}">${icons.back}</button><button id="net" data-a="net"></button></div><div class="hero"><span>${figure(profile.fur)}</span></div><h1>${L('Cerco la stanza', 'Looking for the room')}</h1><p id="waitmsg"></p>` : want === 'lobby' ? lobbyHtml : want === 'final' ? '<div id="final"></div>' : playHtml
     if (want.startsWith('play')) buildBoard()
     scrollTo(0, 0)
     app.classList.remove('nuovo'); void app.offsetWidth; app.classList.add('nuovo')
@@ -558,7 +569,11 @@ app.addEventListener('click', e => {
     case 'daily': if (needName()) daily(); break
     case 'timed': if (needName()) enter(newCode(), true, 'tempo'); break
     case 'chart': needName(true); view = 'classifica'; chart.watch(); draw(); break
-    case 'home': view = 'home'; chart.unwatch(); draw(); break
+    case 'home': if (view === 'opzioni' && !needName()) break; if (view === 'classifica') chart.unwatch(); view = 'home'; draw(); break
+    case 'insieme': if (needName()) { view = 'insieme'; draw() } break
+    case 'opzioni': case 'regole': needName(true); view = b.dataset.a; draw(); break
+    case 'avanti': if (needName()) { screen = ''; draw() } break
+    case 'nojoin': needName(true); history.replaceState(null, '', location.pathname + location.search); screen = ''; draw(); break
     case 'span': span = +v; draw(); break
     case 'visible': chart.setVisible(!chart.visible); break
     case 'mins': s.configure({ mins: +v }); break
@@ -567,7 +582,6 @@ app.addEventListener('click', e => {
     case 'save': if (needName()) shareSave(); break
     case 'havelink': { const i = $('savelink') as HTMLInputElement; i.hidden = false; i.focus(); break }
     case 'load': loadSave(); break
-    case 'havecode': { const x = $('codebox')!; x.hidden = !x.hidden; if (!x.hidden) $('roomcode')!.focus(); break }
     case 'entercode': enterCode(true); break
     case 'copycode': copyCode(); break
     case 'noload': closeSave(); break
@@ -625,7 +639,7 @@ window.addEventListener('pagehide', () => S?.flush())
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) S?.flush()
   if (!document.hidden && net) { net.wake(); S?.hello() } })
-window.addEventListener('hashchange', () => { if (linkSecret() !== secret) { if (net) net.close(); net = null; S = null; screen = ''; draw() } if (!S) offerSave(location.hash) })
+window.addEventListener('hashchange', () => { if (linkSecret() !== secret) { if (net) net.close(); net = null; S = null; view = 'home'; screen = ''; draw() } if (!S) offerSave(location.hash) })
 setInterval(() => {
   if (!S) { if (view === 'classifica') draw(); return }
   S.tick(); count(S)

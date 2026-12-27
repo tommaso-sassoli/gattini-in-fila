@@ -34,7 +34,7 @@ Ognuno va avanti per conto suo su una serie di griglie ricavate dal codice della
 Punti delle ultime 24 ore e degli ultimi 7 giorni, contati per ora: 1 per ogni gatto trovato da soli in una griglia finita, 3 in più senza errori. `src/classifica.ts`: ogni telefono lascia sui broker una scheda firmata (ECDSA, chiave sul telefono) con nome, gatto, punti e ora dell'ultima griglia, leggibile da chiunque; chi apre la classifica rimette le schede che su un broker mancano. Chi non vuole comparire si toglie dalla schermata Classifica. La firma impedisce di scrivere al posto di un altro, non di barare sui propri punti: per quello servirebbe un server.
 
 ## Lingue
-Italiano e inglese, scelta automatica dal telefono e modificabile dalla schermata iniziale. Ogni testo è scritto come `L('italiano', 'inglese')`.
+Italiano e inglese, scelta automatica dal telefono e modificabile dalle impostazioni. Ogni testo è scritto come `L('italiano', 'inglese')`.
 
 ## Progressi
 Livello, nome e gatto restano sul telefono (`localStorage`). "Salva con un link" li mette dopo il `#` di un link (`src/salva.ts`), che si apre o si incolla altrove; prima di cambiare qualcosa il gioco chiede conferma e un livello più alto non si perde mai.

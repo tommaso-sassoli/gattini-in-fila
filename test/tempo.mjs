@@ -7,16 +7,16 @@ const dir = process.argv[2], s = await serve(), b = await chromium.launch(), out
 const griglia = p => p.evaluate(() => [...document.querySelectorAll('.cell')].map(c => c.style.background).join())
 const risolvi = async (p, sbaglia) => { const x = await solution(p), g = await griglia(p); if (sbaglia) await place(p, [...Array(x.length ** 2).keys()].find(i => !x.includes(i))); for (const c of x) await place(p, c); await foto(p, 'tempo-punti'); await p.waitForFunction(n => /Griglia/.test(document.querySelector('#round')?.textContent) && document.querySelector('#round b').textContent === String(n), x.n ?? await p.evaluate(() => +document.querySelector('#round b').textContent + 1)); await ready(p); return g }
 const A = await phone(b, s, 'Tommi', 0)
-await A.tap('[data-a=timed]'); await A.waitForSelector('.net.on'); await A.tap('[data-a=diff][data-v=morbida]')
+await A.tap('[data-a=insieme]'); await A.tap('[data-a=timed]'); await A.waitForSelector('.net.on'); await A.tap('[data-a=diff][data-v=morbida]')
 await A.fill('#durn', '2'); await A.selectOption('#duru', '60'); await A.locator('#duru').blur(); await A.waitForTimeout(400); out['durata a scelta: 2 ore'] = await A.inputValue('#durn') === '2' && await A.locator('#mins [aria-checked=true]').count() === 0
 await A.tap('[data-a=mins][data-v="1440"]'); await A.waitForTimeout(300); out['24 ore'] = await A.locator('#mins [aria-checked=true]').textContent() === '24 ore'
 await A.locator('#minsbox').scrollIntoViewIfNeeded(); await foto(A, 'tempo-stanza')
 const code = A.url().split('#')[1]
 await A.tap('[data-a=start]'); await ready(A); const g1 = await risolvi(A), g2 = await griglia(A); out['griglia dopo griglia'] = g1 !== g2
-A.on('dialog', d => d.accept()); await A.tap('[data-a=leave]'); await A.waitForSelector('#name'); out['dalla schermata iniziale si vede quanto resta'] = /restano 23h/.test(await A.textContent('[data-a=join]')); await foto(A, 'tempo-casa')
+A.on('dialog', d => d.accept()); await A.tap('[data-a=leave]'); await A.waitForSelector('.menu'); out['dalla schermata iniziale si vede quanto resta'] = /restano 23h/.test(await A.textContent('[data-a=join]')); await foto(A, 'tempo-casa')
 await A.context().setOffline(true); await A.goto('about:blank').catch(() => {}); A.errors.length = 0   // la pagina vuota non ha localStorage
 // Giulia entra quando chi ha creato è spento.
-const G = await phone(b, s, 'Giulia', 2); await G.tap('[data-a=havecode]'); await G.fill('#roomcode', code); await ready(G)
+const G = await phone(b, s, 'Giulia', 2); await G.tap('[data-a=insieme]'); await G.fill('#roomcode', code); await ready(G)
 out['si entra anche se chi ha creato non c\'è'] = await griglia(G) === g1; out['si vedono i suoi punti'] = /Tommi\s*9 punti/.test(await G.textContent('#rivals'))
 await risolvi(G, true); out['un errore: niente premio'] = /Tu\s*6 punti/.test(await G.textContent('#rivals')); out['stessa seconda griglia'] = await griglia(G) === g2
 await foto(G, 'tempo-partita'); await risolvi(G); out['sorpasso'] = /^\s*Tu\s*16 punti/.test(await G.textContent('#rivals'))

@@ -47,7 +47,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
  async function match(mode) {
   const A = await phone(browser, srv, 'Tommi', 0)
   await shot(A, '1-home')
-  await A.click('[data-a=create]'); await A.waitForSelector('.net.on')
+  await A.click('[data-a=insieme]'); await A.click('[data-a=create]'); await A.waitForSelector('.net.on')
   const hash = '#' + A.url().split('#')[1]
   const B = await phone(browser, srv, 'Giulia', 2, hash), C = await phone(browser, srv, 'Mamma', 1, hash, 'iPhone SE')
   await shot(B, '2-invito')

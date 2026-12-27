@@ -15,6 +15,7 @@ export const fish = (on: boolean) => `<svg viewBox="0 0 100 60" aria-hidden="tru
 
 const ic = (d: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`
 export const icons = {
+  gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="6.2"/><circle cx="12" cy="12" r="2"/><path d="M12 2.6v3M12 18.4v3M2.6 12h3M18.4 12h3M5.4 5.4l2 2M16.6 16.6l2 2M5.4 18.6l2-2M16.6 7.4l2-2"/></svg>',
   back: ic('<path d="M20 12H5M11 5l-7 7 7 7"/>'),
   help: ic('<path d="M9 9a3 3 0 1 1 4.500 2.600c-1 .6-1.500 1.200-1.500 2.400M12 18v.01"/>'),
   bulb: `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4a14 14 0 0 0-8 25c2 2 3 4 3 6h10c0-2 1-4 3-6a14 14 0 0 0-8-25Z" fill="#ffc53d"/><path d="M17 13q3-5 8-5" stroke="#fff" stroke-width="3" stroke-linecap="round" fill="none"/><path d="M19 38h10M21 43h6" stroke="#8a6bb0" stroke-width="4" stroke-linecap="round"/></svg>`,

@@ -9,7 +9,7 @@ const progress = (p, who) => p.locator('.rival', { hasText: who }).locator('.sub
 const until = async (what, f, ms = 15000) => { const t = Date.now(); while (!(await f().catch(() => false))) { if (Date.now() - t > ms) { if (process.env.FOTO) for (const c of browser.contexts()) for (const [i, p] of c.pages().entries()) await p.screenshot({ path: `test/out/guasto-${what.slice(0, 5)}-${browser.contexts().indexOf(c)}.png` }).catch(() => {}); throw Error('mai: ' + what) }; await wait(100) } return ((Date.now() - t) / 1000).toFixed(1) + 's' }
 async function game(srv, mode = 'gara') {
   const A = await phone(browser, srv, 'Tommi', 0)
-  await A.click('[data-a=create]'); await A.waitForSelector('.net.on')
+  await A.click('[data-a=insieme]'); await A.click('[data-a=create]'); await A.waitForSelector('.net.on')
   const hash = '#' + A.url().split('#')[1]
   const B = await phone(browser, srv, 'Giulia', 2, hash)
   await B.click('[data-a=join]'); await A.waitForSelector('#who .who >> nth=1')
@@ -46,7 +46,7 @@ const scenari = {
     const { A, B, hash } = await game(srv)
     const B2 = await B.context().newPage(); await B2.goto(srv.url + hash)
     await B2.waitForSelector('#board')
-    const t = await until('prima scheda chiusa', async () => await B.locator('[data-a=create]').count() === 1)
+    const t = await until('prima scheda chiusa', async () => await B.locator('.menu').count() === 1)
     await wait(1500); if (/via/.test(await progress(A, 'Giulia'))) throw Error('Giulia risulta uscita')
     return t
   },
@@ -55,7 +55,7 @@ const scenari = {
     const A = await phone(browser, srv, 'Tommi', 0); srv.broker = real
     await A.evaluate(b => localStorage.setItem('gattini.brokers', JSON.stringify(['ws://localhost:9/mqtt', b])), real)
     await A.addInitScript(b => localStorage.setItem('gattini.brokers', JSON.stringify(['ws://localhost:9/mqtt', b])), real)
-    await A.reload(); await A.click('[data-a=create]')
+    await A.reload(); await A.click('[data-a=insieme]'); await A.click('[data-a=create]')
     return until('collegato', async () => await A.locator('.net.on').count() === 1)
   },
   async 'chi ha creato esce: l\'altro porta avanti la partita'(srv) {

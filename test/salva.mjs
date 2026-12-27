@@ -8,7 +8,7 @@ mkdirSync('test/out', { recursive: true })
 const srv = await serve(), b = await chromium.launch(), res = []
 const ok = (n, v) => { res.push(!!v); console.log(v ? 'ok' : 'NO', n) }
 const get = (p, k) => p.evaluate(k => localStorage.getItem('gattini.' + k), k)
-const link = async p => { await p.evaluate(() => { window.L = null; navigator.share = async x => { window.L = x } }); await p.click('[data-a=save]'); await p.waitForFunction(() => window.L); return p.evaluate(() => window.L.url) }
+const link = async p => { await p.evaluate(() => { window.L = null; navigator.share = async x => { window.L = x } }); await p.click('[data-a=opzioni]'); await p.click('[data-a=save]'); await p.waitForFunction(() => window.L); return p.evaluate(() => window.L.url) }
 const A = await phone(b, srv, 'Zoè', 3); await A.evaluate(() => localStorage.setItem('gattini.level', '27')); await A.reload()
 const url = await link(A), hash = url.slice(url.indexOf('#')); console.log(hash, hash.length)
 await A.screenshot({ path: 'test/out/salva-home.png', fullPage: true })
@@ -20,9 +20,9 @@ await B.click('[data-a=load]'); ok('livello, nome accentato e gatto', await get(
 await B.click('[data-a=solo]'); await ready(B); ok('riparte dal livello 27, non dalla griglia vecchia', (await B.textContent('#round')).includes('27'))
 
 const C = await phone(b, srv, 'Forte', 1); await C.evaluate(() => localStorage.setItem('gattini.level', '90')); await C.reload()
-await C.click('[data-a=havelink]'); await C.fill('#savelink', 'I miei progressi: ' + url + ' ciao'); ok('incollato con tutto il messaggio', await C.locator('.salva').isVisible())
+await C.click('[data-a=opzioni]'); await C.click('[data-a=havelink]'); await C.fill('#savelink', 'I miei progressi: ' + url + ' ciao'); ok('incollato con tutto il messaggio', await C.locator('.salva').isVisible())
 await C.click('[data-a=noload]'); ok('no lascia tutto', await get(C, 'name') === 'Forte' && await get(C, 'level') === '90')
-await C.click('[data-a=havelink]'); await C.fill('#savelink', url); await C.click('[data-a=load]'); ok('un livello più alto non si perde', await get(C, 'level') === '90')
+await C.click('[data-a=opzioni]'); await C.click('[data-a=havelink]'); await C.fill('#savelink', url); await C.click('[data-a=load]'); ok('un livello più alto non si perde', await get(C, 'level') === '90')
 
 for (const [n, h] of [['tagliato', hash.slice(0, -6)], ['a caso', '#salva=abc'], ['con codice dentro', '#salva=' + Buffer.from(JSON.stringify([1, 5, '<img src=x>', 0])).toString('base64url')], ['livello assurdo', '#salva=' + Buffer.from(JSON.stringify([1, -4, 'a', 0])).toString('base64url')]]) {
   const D = await phone(b, srv, 'D', 0, h); const vis = await D.locator('.salva').isVisible()

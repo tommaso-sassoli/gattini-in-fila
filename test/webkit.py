@@ -11,7 +11,7 @@ const rects = () => [...document.querySelectorAll('.cell')].map(c => { const r =
 const tap = c => { const el = document.querySelector(`[data-c="${c}"]`), r = el.getBoundingClientRect();
   for (const t of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, isPrimary: true, pointerId: 1, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 })) };
 await pause(100); localStorage.setItem('gattini.level', '%LEVEL%'); document.querySelector('#name').value = 'Prova';
-document.querySelector('[data-a=solo]').click(); await pause(600);
+document.querySelector('[data-a=avanti]')?.click(); await pause(200); document.querySelector('[data-a=solo]').click(); await pause(600);
 const before = rects(); const t0 = performance.now(); tap(30); const ms = performance.now() - t0; await pause(500); const log = [];
 for (const c of [0, 1, 2, 7, 14, 20, 21]) { tap(c); await pause(450); log.push(document.querySelectorAll('.cell svg').length) }
 document.querySelector('[data-a=cat]').click(); await pause(500);
