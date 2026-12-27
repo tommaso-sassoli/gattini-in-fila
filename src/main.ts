@@ -3,7 +3,8 @@ import './polyfill'
 import { update } from './aggiorna'
 import { feedback, hapticPad, play, prepare, sleep, unlock } from './sound'
 import { L, lang } from './i18n'
-import { cat, cross, earShape, figure, fish, FURS, icons } from './art'
+import { Stroke } from './tratto'
+import { cat, cross, wrongCross, earShape, figure, fish, FURS, icons } from './art'
 import { COLOR_NAMES, type Step } from './game'
 import { Net, newCode, newId, readCode, showCode, validSecret } from './net'
 import { Classifica } from './classifica'
@@ -77,7 +78,7 @@ let secret = ''
 let screen = ''
 let tip: Step | null = null
 let aim = -1
-let stroke = { on: false, v: 1 as 0 | 1, first: -1, last: -1, moved: false, started: false }
+let stroke = { on: false, v: 1 as 0 | 1, path: null as Stroke | null }
 let tap = { c: -1, t: 0, cleared: false }
 let helpOpen = false, peek = false
 let tool: 'x' | 'gatto' = 'x'
@@ -187,8 +188,8 @@ const saveHtml = () => { const x = found!, iphone = 'standalone' in navigator &&
 
 // ---------- Schermate ----------
 const rules = `<ul class="rules">${L(
-  '<li><b>Un gatto</b> per ogni riga, colonna e colore.</li><li><b>I gatti non si toccano</b>, nemmeno in diagonale.</li><li><b>Un tocco</b> mette la X, <b>due tocchi</b> il gatto. Trascina per segnare più X.</li><li><b>Ogni errore</b> costa un pesciolino. Finiti quelli, sei fuori.</li><li><b>Chi non sbaglia mai</b> viene premiato: punti in più in gara, un pesciolino in più al livello dopo.</li>',
-  '<li><b>One cat</b> in every row, column and color.</li><li><b>Cats never touch</b>, not even diagonally.</li><li><b>One tap</b> places an X, <b>two taps</b> place a cat. Drag to mark several Xs.</li><li><b>Each mistake</b> costs a fish. Run out and you are out.</li><li><b>No mistakes</b> earns a reward: extra points in a race, an extra fish on the next level.</li>')}</ul>`
+  '<li><b>Un gatto</b> per ogni riga, colonna e colore.</li><li><b>I gatti non si toccano</b>, nemmeno in diagonale.</li><li><b>Un tocco</b> mette la X, <b>due tocchi</b> il gatto. Trascina per segnare più X.</li><li><b>Ogni errore</b> costa un pesciolino e resta segnato con una X rossa. Finiti quelli, sei fuori.</li><li><b>Chi non sbaglia mai</b> viene premiato: punti in più in gara, un pesciolino in più al livello dopo.</li>',
+  '<li><b>One cat</b> in every row, column and color.</li><li><b>Cats never touch</b>, not even diagonally.</li><li><b>One tap</b> places an X, <b>two taps</b> place a cat. Drag to mark several Xs.</li><li><b>Each mistake</b> costs a fish and stays marked with a red X. Run out and you are out.</li><li><b>No mistakes</b> earns a reward: extra points in a race, an extra fish on the next level.</li>')}</ul>`
 
 const helpRules = `<ul class="rules">${L(
   '<li><b>Lampadina:</b> spiega la prossima mossa.</li><li><b>Topolino:</b> mette le X attorno ai gatti già trovati.</li><li><b>Gatto:</b> ne trova uno per te.</li><li><b>Freccia:</b> annulla le ultime X.</li><li><b>Il primo pulsante</b> sceglie se un tocco mette la X o il gatto.</li>',
@@ -337,9 +338,10 @@ function buildBoard() {
     else if (e.key === ' ') { e.preventDefault(); s.setMarks([c], s.crosses().has(c) ? 0 : 1) }
   }
   let q = b.getBoundingClientRect()
+  const pos = (e: PointerEvent): [number, number] => [((e.clientX - q.left) / q.width) * g.n, ((e.clientY - q.top) / q.height) * g.n]
   const at = (e: PointerEvent) => {
-    if (e.type === 'pointerdown') q = b.getBoundingClientRect()
-    const x = Math.floor(((e.clientX - q.left) / q.width) * g.n), y = Math.floor(((e.clientY - q.top) / q.height) * g.n)
+    q = b.getBoundingClientRect()
+    const [x, y] = pos(e).map(Math.floor)
     return x < 0 || y < 0 || x >= g.n || y >= g.n ? -1 : y * g.n + x
   }
   b.onpointerdown = e => {
@@ -349,7 +351,7 @@ function buildBoard() {
     if (e.pointerType !== 'touch') e.preventDefault()
     if (e.pointerType !== 'touch') try { b.setPointerCapture(e.pointerId) } catch { /* dito già sollevato */ }
     if (tool === 'gatto') { stroke.on = false; place(c); return }
-    const gap = Date.now() - tap.t, x = s.crosses().has(c) && !s.cats().has(c)
+    const gap = Date.now() - tap.t, x = s.crosses().has(c) && !s.cats().has(c) && !s.wrongs().has(c)
     if (tap.c === c && gap < 420) {
       const { cleared } = tap
       tap.c = -1; stroke.on = false
@@ -360,7 +362,7 @@ function buildBoard() {
     }
     if (tap.c === c && gap < 1100 && x && !tap.cleared) toast(L('Per mettere il gatto: due tocchi più veloci, oppure il pulsante X qui sotto', 'To place a cat, tap twice faster or use the X button below'))
     tap = { c, t: Date.now(), cleared: x }
-    stroke = { on: true, v: s.crosses().has(c) && !s.cats().has(c) ? 0 : 1, first: c, last: c, moved: false, started: true }
+    stroke = { on: true, v: x ? 0 : 1, path: new Stroke(c, g.n, ...pos(e)) }
     s.beginStroke()
     s.setMarks([c], stroke.v, true)
     play(stroke.v ? 'x' : 'togli')
@@ -368,11 +370,9 @@ function buildBoard() {
   b.onpointermove = e => {
     if (!stroke.on) return
     const c = at(e)
-    if (c < 0 || c === stroke.last) return
-    // Con un dito veloce si saltano caselle: si riempie la linea.
-    const n = g.n, a = stroke.last, dr = ((c / n) | 0) - ((a / n) | 0), dc = (c % n) - (a % n), k = Math.max(Math.abs(dr), Math.abs(dc))
-    const line = Array.from({ length: k }, (_, i) => (((a / n) | 0) + Math.round((dr * (i + 1)) / k)) * n + (a % n) + Math.round((dc * (i + 1)) / k))
-    stroke.last = c; tap.c = -1
+    const line = stroke.path!.move(...pos(e))
+    if (!line.length) return
+    tap.c = -1
     s.setMarks(line, stroke.v, true)
     play(stroke.v ? 'x' : 'togli', true)
   }
@@ -407,7 +407,7 @@ function drawPlay() {
     if (last.id !== pid) toast(L(`${s.who(last.id).name} ha sbagliato: un pesciolino in meno`, `${s.who(last.id).name} made a mistake: one fish less`))
   }
   if (s.powers.length > was.powers) toast(L('Hai un dispetto! Toccalo, poi scegli a chi farlo', 'You got a prank! Tap it, then pick a target'))
-  const cats = s.cats(), xs = s.crosses(), over = r.phase === 'result', solved = over || s.me.done > 0
+  const cats = s.cats(), xs = s.crosses(), bad = s.wrongs(), over = r.phase === 'result', solved = over || s.me.done > 0
   const won = over ? solvedByMe(s) : s.me.done > 0
   if (won && !heard.won && heard.key === s.key) play('risolto')
   heard = { key: s.key, won, wait: heard.key === s.key ? heard.wait : 0, curses: heard.key === s.key ? heard.curses : 0 }
@@ -437,16 +437,16 @@ function drawPlay() {
   for (let i = 0; i < g.reg.length; i++) {
     const el = board.children[i] as HTMLElement, owner = cats.get(i)
     const mood = solved ? 'felice' : 'ok'
-    const what = owner !== undefined ? 'g' + s.who(owner).fur + mood : reveal?.has(i) ? 'r' : xs.has(i) ? 'x' : ''
+    const what = owner !== undefined ? 'g' + s.who(owner).fur + mood : reveal?.has(i) ? 'r' : bad.has(i) ? 'e' : xs.has(i) ? 'x' : ''
     if (drawn.get(el) !== what) {
       drawn.set(el, what)
-      el.innerHTML = owner !== undefined ? `<div class="in">${cat(s.who(owner).fur, mood)}</div>` : reveal?.has(i) ? `<div style="opacity:.55">${cat(profile.fur, 'ko')}</div>` : xs.has(i) ? cross : ''
+      el.innerHTML = owner !== undefined ? `<div class="in">${cat(s.who(owner).fur, mood)}</div>` : reveal?.has(i) ? `<div style="opacity:.55">${cat(profile.fur, 'ko')}</div>` : bad.has(i) ? wrongCross : xs.has(i) ? cross : ''
       // A griglia finita i gatti saltano uno dopo l'altro.
       if (owner !== undefined && solved) { el.classList.add('festa'); (el.firstElementChild as HTMLElement).style.animationDelay = `${((i / g.n) | 0) * 60}ms` }
     }
     el.classList.toggle('target', target.has(i)); el.classList.toggle('focus', focus.has(i))
     el.classList.toggle('own', r.mode === 'conquista' && owner === pid)
-    const lab = `${L('Riga', 'Row')} ${(i / g.n | 0) + 1}, ${L('colonna', 'column')} ${i % g.n + 1}, ${COLOR_NAMES[g.pal[g.reg[i]]]}${owner !== undefined ? L(', gatto', ', cat') : xs.has(i) ? ', X' : ''}`
+    const lab = `${L('Riga', 'Row')} ${(i / g.n | 0) + 1}, ${L('colonna', 'column')} ${i % g.n + 1}, ${COLOR_NAMES[g.pal[g.reg[i]]]}${owner !== undefined ? L(', gatto', ', cat') : bad.has(i) ? L(', errore', ', mistake') : xs.has(i) ? ', X' : ''}`
     if (el.getAttribute('aria-label') !== lab) el.setAttribute('aria-label', lab)
   }
 

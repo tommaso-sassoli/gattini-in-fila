@@ -18,6 +18,7 @@ Va bene qualunque altro hosting statico, purché in HTTPS.
 ## Come funziona
 - `src/game.ts`: regole, generatore (una sola soluzione, senza tirare a indovinare), suggerimenti.
 - `src/session.ts`: stanza, modi di gioco, punti, rientro. Ognuno pubblica la propria scheda completa, quindi i messaggi persi si recuperano da soli.
+- `src/tratto.ts`: il tratto del dito resta sulla riga o colonna di partenza, si gira solo con una svolta decisa.
 - `src/net.ts`: tre broker MQTT pubblici usati insieme (EMQX, HiveMQ, Eclipse); messaggi cifrati. Ogni stanza ha un codice di 6 caratteri, da scrivere a mano o già dentro il link dopo `#`; la chiave si ricava da lì (PBKDF2).
 - `src/main.ts`, `art.ts`, `style.css`: interfaccia. `src/disegni/`: gatti, sfondo, bordi e caratteri, già pronti.
 - `grafica/`: il codice che disegna i gatti (`matita.js`) e rigenera `src/disegni/` (`node grafica/genera.mjs`). Caratteri Chelsea Market e Overlock, licenza OFL in `grafica/caratteri/`. `grafica/suoni/`: registrazioni di partenza, licenze e montaggio dei suoni.

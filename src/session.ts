@@ -428,12 +428,16 @@ export class Session {
       if (this.solution.includes(x.c) && x.t < (best.get(x.c) ?? Infinity)) { best.set(x.c, x.t); out.set(x.c, id) }
     return out
   }
+  /** Caselle dove si è sbagliato: lì il gatto non c'è di sicuro, quindi la X resta (rossa). */
+  wrongs(): Set<number> {
+    return new Set((this.room!.mode === 'coop' ? this.room!.roster : [this.pid]).flatMap(id => (this.live(id)?.errs ?? []).map(e => e.c)))
+  }
   crosses(): Set<number> {
     const src = this.room!.mode === 'coop' ? this.room!.roster : [this.pid]
     const best = new Map<number, [number, number]>()
     for (const id of src) for (const [c, m] of Object.entries(this.live(id)?.marks ?? {}))
       if (m[1] > (best.get(+c)?.[1] ?? -1)) best.set(+c, m)
-    return new Set([...best].filter(([, m]) => m[0]).map(([c]) => c))
+    return new Set([...[...best].filter(([, m]) => m[0]).map(([c]) => c), ...this.wrongs()])
   }
 
   // ---------- Vite e aiuti ----------
@@ -445,7 +449,7 @@ export class Session {
   }
   get errors() {
     if (this.room!.mode !== 'coop') return this.me.errs.length
-    return new Set(this.room!.roster.flatMap(id => (this.live(id)?.errs ?? []).map(e => e.c))).size
+    return this.wrongs().size
   }
   get lives() { return Math.max(0, this.maxLives - this.errors) }
   helps(): Used {
@@ -465,8 +469,8 @@ export class Session {
   beginStroke() { this.undoStack.push({ cells: [] }) }
   setMarks(cells: number[], v: 0 | 1, stroke = false) {
     if (!this.canPlay) return
-    const cats = this.cats(), x = this.crosses()
-    const todo = cells.filter(c => !cats.has(c) && x.has(c) !== !!v)
+    const cats = this.cats(), x = this.crosses(), bad = this.wrongs()
+    const todo = cells.filter(c => !cats.has(c) && !bad.has(c) && x.has(c) !== !!v)
     if (!todo.length) return
     if (!stroke || !this.undoStack.length) this.undoStack.push({ cells: [] })
     const top = this.undoStack.at(-1)!
@@ -482,7 +486,7 @@ export class Session {
     // I tratti che non cambierebbero più nulla si saltano, così ogni tocco su Annulla si vede.
     for (let u = this.undoStack.pop(); u; u = this.undoStack.pop()) {
       const x = this.crosses()
-      const todo = u.cells.reverse().filter(([c, v]) => !cats.has(c) && !newer(c) && x.has(c) !== !!v)
+      const todo = u.cells.reverse().filter(([c, v]) => !cats.has(c) && !this.wrongs().has(c) && !newer(c) && x.has(c) !== !!v)
       if (!todo.length) continue
       for (const [c, v] of todo) this.me.marks[c] = [v, this.now()]
       this.changed()

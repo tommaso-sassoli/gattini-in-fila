@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { Deducer, effort, encodeGrid, sees, connected, generate, hint, mulberry32, rate, solve } from '../src/game'
 import { LAST_CALL, soloPlan, readRoom, readSnap, type Envelope } from '../src/session'
 import { open, ranking, readPlayer } from '../src/classifica'
+import { Stroke } from '../src/tratto'
 import { World, finish, room, wrongs } from './world'
 
 test('griglie: una soluzione, zone unite, risolvibili con la logica e con gli aiuti', () => {
@@ -461,4 +462,25 @@ test('classifica: una scheda firmata da un altro non vale', async () => {
   assert.equal(await open(y.id, JSON.stringify({ k: x.pub, d, s }), now), null)
   assert.equal(await open(y.id, JSON.stringify({ k: y.pub, d, s }), now), null)
   assert.equal(await open(x.id, JSON.stringify({ k: x.pub, d: d.replace('X', 'Z'), s }), now), null)
+})
+
+test('tratto: chi va dritto resta in riga anche se il dito oscilla o scende piano', () => {
+  const n = 9, go = (from: number, pts: number[][]) => { const [x0, y0] = pts[0], s = new Stroke(from, n, x0, y0); return pts.slice(1).flatMap(p => s.move(p[0], p[1])) }
+  const line = (f: (x: number) => number, x1 = 8.5, step = .05) => { const out: number[][] = []; for (let x = .5; x <= x1 + 1e-9; x += step) out.push([x, f(x)]); return out }
+  const row = [37, 38, 39, 40, 41, 42, 43, 44]
+  assert.deepEqual(go(36, line(() => 4.5)), row)
+  assert.deepEqual(go(36, line(x => 4.5 + .8 * Math.sin(x - .5))), row)            // oscilla di quasi una casella
+  assert.deepEqual(go(36, line(x => 4.5 + (x - .5) * .22)), row)                  // finisce quasi due righe più giù
+  assert.deepEqual(go(36, [[.5, 4.5], [8.5, 5.4]]), row)                          // dito velocissimo
+  assert.deepEqual(go(0, line(x => .4 - x * .1)), [1, 2, 3, 4, 5, 6, 7, 8])       // esce un po' dal bordo
+  const down = line(() => 4.5).map(([x, y]) => [y, x]); assert.deepEqual(go(4, down), [13, 22, 31, 40, 49, 58, 67, 76])
+  assert.deepEqual(go(40, [[4.95, 4.5], [5.15, 4.6], [4.9, 5.1]]), [])            // un tocco che trema prende una casella sola
+  assert.deepEqual(go(36, [...line(() => 4.5, 3.5), [3.5, 5], [3.5, 5.6], [3.5, 6.5], [3.5, 7.5]]), [37, 38, 39, 48, 57, 66])   // svolta decisa
+  assert.deepEqual(go(36, [...line(() => 4.5, 3.5), [2.5, 4.5], [1.5, 4.5]]), [37, 38, 39, 38, 37])                               // e si torna indietro
+})
+test('errore: la X rossa resta, non si toglie e non si annulla', () => {
+  const w = new World(), s = w.add('s'); s.create('solo'); s.startSolo(1)
+  const [a, b] = wrongs(s); s.setMarks([a], 1); s.placeCat(a); assert.ok(s.wrongs().has(a))
+  s.setMarks([a, b], 0); s.undo(); s.undo(); assert.ok(s.crosses().has(a)); assert.equal(s.placeCat(a), 'gia'); assert.equal(s.errors, 1)
+  const { w: v, ps: [p, q] } = room(['p', 'q'], 'coop'); p.placeCat(wrongs(p)[0]); v.run(1500); assert.ok(q.wrongs().has(wrongs(p)[0]))
 })
