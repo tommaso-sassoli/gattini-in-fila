@@ -47,7 +47,7 @@ const MODES: Record<Exclude<Mode, 'solo'>, [string, string]> = {
   coop: L(['Tutti insieme', 'Griglia e pesciolini in comune. Un livello senza errori regala un pesciolino al prossimo.'], ['All together', 'Shared grid, shared fish. Clear a level with no mistakes and the next one starts with an extra fish.']),
   tempo: L(['A tempo', 'Scegli tu quanto dura: vince chi fa più punti. Stesse griglie per tutti, e si gioca anche in momenti diversi.'], ['Timed', 'You set how long it lasts: most points wins. Same grids for everyone, and you can play at different times.']),
 }
-const pointsRule = L(`Ogni gatto trovato vale 1 punto, ma solo quando finisci la griglia. Senza errori: +${CLEAN_POINTS}. I gatti trovati con l'aiuto non contano.`, `Each cat you find is worth 1 point, once the grid is finished. No mistakes: +${CLEAN_POINTS}. Cats found by the helper do not count.`)
+const pointsRule = L(`Ogni gatto trovato vale 1 punto, ma solo quando finisci la griglia. Senza errori: +${CLEAN_POINTS}.`, `Each cat you find is worth 1 point, once the grid is finished. No mistakes: +${CLEAN_POINTS}.`)
 const points = (n: number) => `${n} ${n === 1 ? L('punto', 'point') : L('punti', 'points')}`
 const gridsText = (n: number) => `${n} ${n === 1 ? L('griglia', 'grid') : L('griglie', 'grids')}`
 const TIMES = [5, 15, 60, 1440, 10080]
@@ -191,9 +191,12 @@ const rules = `<ul class="rules">${L(
   '<li><b>Un gatto</b> per ogni riga, colonna e colore.</li><li><b>I gatti non si toccano</b>, nemmeno in diagonale.</li><li><b>Un tocco</b> mette la X, <b>due tocchi</b> il gatto. Trascina per segnare più X.</li><li><b>Ogni errore</b> costa un pesciolino e resta segnato con una X rossa. Finiti quelli, sei fuori.</li><li><b>Chi non sbaglia mai</b> viene premiato: punti in più in gara, un pesciolino in più al livello dopo.</li>',
   '<li><b>One cat</b> in every row, column and color.</li><li><b>Cats never touch</b>, not even diagonally.</li><li><b>One tap</b> places an X, <b>two taps</b> place a cat. Drag to mark several Xs.</li><li><b>Each mistake</b> costs a fish and stays marked with a red X. Run out and you are out.</li><li><b>No mistakes</b> earns a reward: extra points in a race, an extra fish on the next level.</li>')}</ul>`
 
-const helpRules = `<ul class="rules">${L(
-  '<li><b>Lampadina:</b> spiega la prossima mossa.</li><li><b>Topolino:</b> mette le X attorno ai gatti già trovati.</li><li><b>Gatto:</b> ne trova uno per te.</li><li><b>Freccia:</b> annulla le ultime X.</li><li><b>Il primo pulsante</b> sceglie se un tocco mette la X o il gatto.</li>',
-  '<li><b>Bulb:</b> explains the next move.</li><li><b>Mouse:</b> places Xs around the cats you have found.</li><li><b>Cat:</b> finds one for you.</li><li><b>Arrow:</b> undoes your last Xs.</li><li><b>The first button</b> sets whether one tap places an X or a cat.</li>')}</ul>`
+/** I pulsanti sotto la griglia; gli aiuti veri solo nei modi in cui ci sono. */
+const helpRules = (all: boolean) => `<ul class="rules">${all ? L(
+  '<li><b>Lampadina:</b> spiega la prossima mossa.</li><li><b>Topolino:</b> mette le X attorno ai gatti già trovati.</li><li><b>Gatto:</b> ne trova uno per te.</li>',
+  '<li><b>Bulb:</b> explains the next move.</li><li><b>Mouse:</b> places Xs around the cats you have found.</li><li><b>Cat:</b> finds one for you.</li>') : ''}${L(
+  '<li><b>Freccia:</b> annulla le ultime X.</li><li><b>Il primo pulsante</b> sceglie se un tocco mette la X o il gatto.</li>',
+  '<li><b>Arrow:</b> undoes your last Xs.</li><li><b>The first button</b> sets whether one tap places an X or a cat.</li>')}</ul>`
 const passedText = (k: number, of: number) => L(`${k} ${k === 1 ? 'livello superato' : 'livelli superati'} su ${of}`, `${k} of ${of} levels cleared`)
 
 let sound = store.get('sound') !== '0'
@@ -222,7 +225,7 @@ const settingsHtml = () => `${back}<h1>${L('Impostazioni', 'Settings')}</h1>${na
   <div class="panel suoni">${soundSwitch()}</div><div class="seg lingua" role="radiogroup" aria-label="Lingua / Language">${opt('lang', 'it', 'Italiano', lang === 'it', false)}${opt('lang', 'en', 'English', lang === 'en', false)}</div>
   <h2>${L('I tuoi progressi', 'Your progress')}</h2><p class="muted">${L('Si salvano da soli su questo telefono. Con il link li ritrovi anche altrove.', 'They are saved on this phone automatically. With the link you can get them back anywhere.')}</p>
   <div class="stack progressi">${btn('save', L('Salva con un link', 'Save with a link'))}${btn('havelink', L('Ho già un link', 'I have a link'))}<input class="field" id="savelink" hidden autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${L('Incolla qui il link', 'Paste the link here')}" placeholder="${L('Incolla qui il link', 'Paste the link here')}"></div>`
-const rulesHtml = () => `${back}<h1>${L('Come si gioca', 'How to play')}</h1><div class="panel stack">${rules}</div><h2>${L('Gli aiuti', 'The helpers')}</h2><div class="panel">${helpRules}</div>`
+const rulesHtml = () => `${back}<h1>${L('Come si gioca', 'How to play')}</h1><div class="panel stack">${rules}</div><h2>${L('Gli aiuti', 'The helpers')}</h2><div class="panel">${helpRules(true)}</div><p class="muted sotto">${L('Lampadina, topolino e gatto ci sono da soli e in "Tutti insieme". Quando si gareggia, niente aiuti.', 'Bulb, mouse and cat are there when you play alone or "All together". No helpers in competitions.')}</p>`
 /** Se la stanza di prima ha una sfida a tempo in corso, lo si vede già da qui. */
 function backText() {
   try {
@@ -233,7 +236,7 @@ function backText() {
 }
 const chartHtml = `<div class="top"><button class="round" data-a="home" aria-label="${L('Indietro', 'Back')}">${icons.back}</button><span class="net" id="charton"></span></div>
   <h1>${L('Classifica', 'Leaderboard')}</h1><div class="seg stack" role="radiogroup" id="span"></div><div class="panel stack" id="ranks"></div>
-  <p class="muted stack">${pointsRule} ${L('Contano tutti i modi di gioco.', 'Every game mode counts.')}</p>
+  <p class="muted stack">${pointsRule} ${L('I gatti trovati con l\'aiuto non contano. Valgono tutti i modi di gioco.', 'Cats found by the helper do not count. Every game mode counts.')}</p>
   <div class="panel stack" id="visible"></div>`
 const ago = (t: number) => { const m = Math.floor((Date.now() - t) / 60000); return m < 5 ? L('adesso', 'now') : m < 60 ? L(`${m} min fa`, `${m} min ago`) : m < 1440 ? L(`${Math.floor(m / 60)} ${m < 120 ? 'ora' : 'ore'} fa`, `${Math.floor(m / 60)} ${m < 120 ? 'hour' : 'hours'} ago`) : L(`${Math.floor(m / 1440)} ${m < 2880 ? 'giorno' : 'giorni'} fa`, `${Math.floor(m / 1440)} ${m < 2880 ? 'day' : 'days'} ago`) }
 function drawChart() {
@@ -292,7 +295,7 @@ function drawLobby() {
   const s = S!, r = s.room!, lead = s.leading
   const ids = [...new Set([...s.online, ...r.roster.filter(id => s.snapOf(id))])]
   put('code', showCode(secret) ? `<button class="panel stanza" data-a="copycode"><span>${L('Codice della stanza', 'Room code')}</span><b>${showCode(secret)}</b></button>` : '')
-  put('who', ids.map(id => { const p = s.snapOf(id)!; return `<div class="row who ${s.isOnline(id) ? '' : 'off'}"><span class="av">${cat(p.fur)}</span><span class="nm">${esc(p.name)}${id === pid ? L(' (tu)', ' (you)') : ''}${r.wins[id] ? `<br><span class="muted">${r.wins[id]} ${r.wins[id] === 1 ? L('partita vinta', 'match won') : L('partite vinte', 'matches won')}</span>` : ''}</span>${lead ? `<button class="tag" data-a="easy" data-v="${esc(id)}" aria-pressed="${!!r.easy[id]}">${r.easy[id] ? L('Con aiutino', 'Has a boost') : L('Dai un aiutino', 'Give a boost')}</button>` : r.easy[id] ? `<span class="muted">${L('con aiutino', 'has a boost')}</span>` : ''}</div>`}).join('') + `<p class="muted">${L('Con l\'aiutino si hanno 5 pesciolini e più aiuti.', 'A boost gives 5 fish and more hints.')}</p>`)
+  put('who', ids.map(id => { const p = s.snapOf(id)!; return `<div class="row who ${s.isOnline(id) ? '' : 'off'}"><span class="av">${cat(p.fur)}</span><span class="nm">${esc(p.name)}${id === pid ? L(' (tu)', ' (you)') : ''}${r.wins[id] ? `<br><span class="muted">${r.wins[id]} ${r.wins[id] === 1 ? L('partita vinta', 'match won') : L('partite vinte', 'matches won')}</span>` : ''}</span>${lead ? `<button class="tag" data-a="easy" data-v="${esc(id)}" aria-pressed="${!!r.easy[id]}">${r.easy[id] ? L('Con aiutino', 'Has a boost') : L('Dai un aiutino', 'Give a boost')}</button>` : r.easy[id] ? `<span class="muted">${L('con aiutino', 'has a boost')}</span>` : ''}</div>`}).join('') + `<p class="muted">${L('Con l\'aiutino si hanno 5 pesciolini' + (r.mode === 'coop' ? ' e più aiuti.' : ' invece di 3.'), 'A boost gives 5 fish' + (r.mode === 'coop' ? ' and more hints.' : ' instead of 3.'))}</p>`)
   put('modes', (Object.keys(MODES) as (keyof typeof MODES)[]).map(m => `<button class="mode" role="radio" data-a="mode" data-v="${m}" aria-checked="${r.mode === m}" ${lead ? '' : 'disabled'}><b>${MODES[m][0]}</b><span class="muted">${MODES[m][1]}</span></button>`).join(''))
   put('diff', ([['morbida', L('Morbida', 'Gentle')], ['giusta', L('Giusta', 'Medium')], ['tosta', L('Tosta', 'Tough')]] as const).map(([v, l]) => opt('diff', v, l, r.diff === v, !lead)).join(''))
   put('rounds', [1, 3, 5, 7].map(v => opt('rounds', v, String(v), r.rounds === v, !lead)).join(''))
@@ -493,12 +496,12 @@ function drawPlay() {
   $('note')!.hidden = !note && r.mode === 'dispetti' && s.powers.length > 0
   put('powers', r.mode !== 'dispetti' || over ? '' : s.powers.map((p, i) => `<button class="power" data-a="aim" data-v="${i}" aria-pressed="${aim === i}"><span>${icons[p]}</span>${POWERS[p]}</button>`).join(''))
   const h = s.helps(), dis = (k: number) => !s.canPlay || k <= 0 ? 'disabled' : ''
-  const helpers = r.mode === 'conquista' ? '' : `<button class="help" data-a="bulb" aria-label="${L('Suggerimento, ne hai', 'Hint, you have')} ${h.bulb}" ${dis(h.bulb)}>${icons.bulb}<em>${h.bulb}</em></button><button class="help" data-a="mouse" aria-label="${L('Segna le X ovvie, ne hai', 'Mark the obvious Xs, you have')} ${h.mouse}" ${dis(h.mouse)}>${icons.mouse}<em>${h.mouse}</em></button><button class="help" data-a="cat" aria-label="${L('Trova un gatto, ne hai', 'Find a cat, you have')} ${h.cat}" ${dis(h.cat)}>${cat(profile.fur, 'felice')}<em>${h.cat}</em></button>`
+  const helpers = !s.helpful ? '' : `<button class="help" data-a="bulb" aria-label="${L('Suggerimento, ne hai', 'Hint, you have')} ${h.bulb}" ${dis(h.bulb)}>${icons.bulb}<em>${h.bulb}</em></button><button class="help" data-a="mouse" aria-label="${L('Segna le X ovvie, ne hai', 'Mark the obvious Xs, you have')} ${h.mouse}" ${dis(h.mouse)}>${icons.mouse}<em>${h.mouse}</em></button><button class="help" data-a="cat" aria-label="${L('Trova un gatto, ne hai', 'Find a cat, you have')} ${h.cat}" ${dis(h.cat)}>${cat(profile.fur, 'felice')}<em>${h.cat}</em></button>`
   put('helps', `<button class="help tool" data-a="tool" aria-label="${tool === 'x' ? L('Un tocco mette la X. Cambia: un tocco mette il gatto', 'One tap places an X. Switch to cats') : L('Un tocco mette il gatto. Cambia: un tocco mette la X', 'One tap places a cat. Switch to Xs')}" aria-pressed="${tool === 'gatto'}">${tool === 'x' ? `<i>${cross}</i>` : cat(profile.fur)}</button>` + helpers + `<button class="help" data-a="undo" aria-label="${L('Annulla', 'Undo')}" ${dis(s.undoStack.some(u => u.cells.length) ? 1 : 0)}>${icons.undo}</button>`)
   put('reacts', r.mode === 'solo' ? '' : EMOJI.map(e => `<button data-a="react" data-v="${e}" aria-label="${L('Reazione', 'Reaction')} ${e}">${e}</button>`).join(''))
 
   let sheet = ''
-  if (helpOpen) sheet = `<div class="sheet"><div role="dialog" aria-label="${L('Regole', 'Rules')}"><h1>${r.mode === 'solo' ? L('Regole', 'Rules') : MODES[r.mode][0]}</h1>${r.mode === 'solo' ? '' : `<p>${MODES[r.mode][1]}${r.mode === 'tempo' ? ' ' + pointsRule : ''}</p>`}<div class="panel">${rules}<br>${helpRules}</div><div class="panel suoni">${soundSwitch()}</div><button class="btn main" data-a="help">${L('Ho capito', 'Got it')}</button>${s.leading && r.mode !== 'solo' && !over ? `<button class="btn" data-a="close">${r.mode === 'tempo' ? L('Chiudi la sfida adesso', 'End the challenge now') : L('Chiudi questo round', 'End this round')}</button>` : ''}</div></div>`
+  if (helpOpen) sheet = `<div class="sheet"><div role="dialog" aria-label="${L('Regole', 'Rules')}"><h1>${r.mode === 'solo' ? L('Regole', 'Rules') : MODES[r.mode][0]}</h1>${r.mode === 'solo' ? '' : `<p>${MODES[r.mode][1]}${r.mode === 'tempo' ? ' ' + pointsRule : ''}</p>`}<div class="panel">${rules}<br>${helpRules(s.helpful)}</div><div class="panel suoni">${soundSwitch()}</div><button class="btn main" data-a="help">${L('Ho capito', 'Got it')}</button>${s.leading && r.mode !== 'solo' && !over ? `<button class="btn" data-a="close">${r.mode === 'tempo' ? L('Chiudi la sfida adesso', 'End the challenge now') : L('Chiudi questo round', 'End this round')}</button>` : ''}</div></div>`
   else if (over) sheet = peek ? `<div class="peek"><button class="btn main" data-a="peek">${L('Torna al risultato', 'Back to the result')}</button></div>` : resultHtml(s)
   put('sheet', sheet)
 }

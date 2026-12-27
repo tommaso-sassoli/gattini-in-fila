@@ -70,7 +70,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
         await A.click('[data-a=aim]'); await shot(A, 'dispetti-mira'); await A.locator('.rival.aim', { hasText: 'Mamma' }).click()
         await C.waitForFunction(() => /Tommi ti ha/.test(document.querySelector('#note').textContent)); await shot(C, 'dispetti-colpita')
       }
-      await A.click('[data-a=react] >> nth=0'); await A.click('[data-a=mouse]'); await A.click('[data-a=bulb]'); await A.waitForTimeout(400)
+      await A.click('[data-a=react] >> nth=0'); if (await A.locator('[data-a=mouse],[data-a=bulb],[data-a=cat]').count()) throw Error('aiuti in gara'); await A.waitForTimeout(400)
       await shot(A, mode + '-gioco'); await C.waitForTimeout(500); await shot(C, mode + '-piccolo')
       for (const c of sol.slice(3)) await place(A, c)
       await shot(A, mode + '-finito')

@@ -452,9 +452,11 @@ export class Session {
     return this.wrongs().size
   }
   get lives() { return Math.max(0, this.maxLives - this.errors) }
+  /** Lampadina, topolino e gatto ci sono solo quando non si gareggia: da soli e tutti insieme. */
+  get helpful() { return this.room!.mode === 'solo' || this.room!.mode === 'coop' }
   helps(): Used {
     const r = this.room!, plus = r.easy[this.pid] ? 2 : 0
-    if (r.mode === 'conquista') return { bulb: 0, mouse: 0, cat: 0 }
+    if (!this.helpful) return { bulb: 0, mouse: 0, cat: 0 }
     return { bulb: Math.max(0, 3 + plus - this.used.bulb), mouse: Math.max(0, 3 + plus - this.used.mouse), cat: Math.max(0, 1 + plus - this.used.cat) }
   }
   get myStart() { return this.room!.startAt + (this.room!.delay[this.pid] ?? 0) }

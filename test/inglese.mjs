@@ -36,7 +36,8 @@ async function room(mode, small) {
   const sol = await solution(A), n = sol.length, wrong = [...Array(n * n).keys()].filter(i => !sol.includes(i))
   await place(B, wrong[0]); await check(B, mode + '-errore'); if (mode === 'conquista') await B.waitForTimeout(5200)
   await A.click('[data-a=help]'); await check(A, mode + '-regole'); await A.click('.sheet [data-a=help]')
-  if (mode !== 'conquista') { for (let k = 0; k < 3; k++) { await A.click('[data-a=bulb]'); await A.waitForTimeout(100); await check(A, `${mode}-lampadina${k}`); if (k < 2) await A.click('[data-a=bulb]') } }
+  if (await A.locator('[data-a=bulb]').count() !== (mode === 'coop' ? 1 : 0)) bad.push([mode, 'aiuti'])
+  if (mode === 'coop') { for (let k = 0; k < 3; k++) { await A.click('[data-a=bulb]'); await A.waitForTimeout(100); await check(A, `${mode}-lampadina${k}`); if (k < 2) await A.click('[data-a=bulb]') } }
   if (mode === 'dispetti') { for (const c of sol.slice(0, 2)) await place(A, c); await check(A, 'dispetti-ricevuto'); await A.click('[data-a=aim]'); await check(A, 'dispetti-mira'); await A.locator('.rival.aim').click(); await check(B, 'dispetti-colpita'); await A.waitForTimeout(1) }
   if (mode === 'conquista' || mode === 'coop') { for (const c of sol.slice(0, 2)) await place(B, c); for (const c of sol.slice(2)) await place(A, c) }
   else { for (const c of sol) if (await A.locator(`[data-c="${c}"] .in`).count() === 0) await place(A, c); await check(A, mode + '-finito'); await check(B, mode + '-scadenza'); for (const c of sol) await place(B, c) }

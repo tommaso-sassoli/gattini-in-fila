@@ -25,6 +25,9 @@ Va bene qualunque altro hosting statico, purché in HTTPS.
 
 I broker pubblici non garantiscono il servizio: ne basta uno raggiungibile da tutti, ma se sono fermi tutti e tre si può giocare solo da soli. Nella stanza, toccando "Collegato" si vede quali rispondono. Chi ha il codice o il link può entrare nella stanza: non pubblicarlo.
 
+## Aiuti
+Lampadina, topolino e gatto solo da soli e in "Tutti insieme": dove si gareggia non ci sono.
+
 ## Punti
 In gara e dispetti: tanti punti quanti i giocatori al primo, uno in meno a ogni posto. Chi finisce **senza errori** prende +2 (in due giocatori +1); in conquista +3. Da soli e insieme, un livello senza errori regala un pesciolino al successivo. Dopo il primo arrivato gli altri hanno 90, 150 o 180 secondi secondo la difficoltà. I valori (`cleanBonus`, `LAST_CALL`) sono scelti in modo che ragionare e tirare a indovinare rendano più o meno uguale: vedi `test/bilancia.ts`, `test/bilancia-conquista.ts` (confronto fra regole) e `test/partite.ts` (partite intere con il motore vero).
 

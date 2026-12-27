@@ -219,12 +219,12 @@ test('vantaggio con tetto, spento, e coop', () => {
   assert.deepEqual(Object.values(b.room!.scores), [0, 0, 0])
 })
 
-test('aiutino: 5 vite e più aiuti solo a chi ce l\'ha; coop 5 in comune', () => {
+test('aiutino: 5 vite a chi ce l\'ha; insieme 5 in comune e più aiuti; nelle gare nessun aiuto', () => {
   const { ps: [a, b] } = room(['a', 'b'], 'gara', 0, { easy: { b: true } })
   assert.equal(a.maxLives, 3); assert.equal(b.maxLives, 5)
-  assert.deepEqual(b.helps(), { bulb: 5, mouse: 5, cat: 3 })
+  for (const m of ['gara', 'dispetti', 'conquista', 'tempo'] as const) { const [x, y] = room(['a', 'b'], m, 0, { easy: { b: true } }).ps; for (const s of [x, y]) { assert.deepEqual(s.helps(), { bulb: 0, mouse: 0, cat: 0 }); assert.equal(s.useBulb(), null); assert.equal(s.useMouse(), 0); assert.equal(s.useCat(), -1); assert.equal(s.cats().size, 0) } }
   const k = room(['a', 'b'], 'coop', 0, { easy: { b: true } })
-  assert.equal(k.ps[0].maxLives, 5)
+  assert.equal(k.ps[0].maxLives, 5); assert.deepEqual(k.ps[1].helps(), { bulb: 5, mouse: 5, cat: 3 })
 })
 
 test('due conduttori in partizione e ricongiungimento: stessa stanza e gatti coerenti', () => {
@@ -311,15 +311,16 @@ test('trascinare partendo da un gatto: un solo annulla per il tratto, e il resto
   a.beginStroke(); a.setMarks([a.solution[0]], 1, true); a.setMarks([c2], 1, true); a.setMarks([wrongs(a)[2]], 1, true)
   a.undo(); assert.deepEqual([...a.crosses()], [c1])
 })
-test('aiuti: si consumano, si azzerano al round nuovo; i gatti trovati con l\'aiuto non danno dispetti; massimo tre', () => {
-  const { w, ps: [a, b] } = room(['a', 'b'], 'dispetti', 0, { diff: 'tosta' })
-  a.useCat(); assert.equal(a.helps().cat, 0); assert.equal(a.useCat(), -1); assert.equal(a.powers.length, 0)
+test('aiuti: si consumano e si azzerano al livello nuovo; dispetti: massimo tre', () => {
+  const { w: v, ps: [k, j] } = room(['a', 'b'], 'coop'); const a = k
+  a.useCat(); assert.equal(a.helps().cat, 0); assert.equal(a.useCat(), -1)
   assert.ok(a.useMouse() > 0); assert.equal(a.helps().mouse, 2)
   assert.ok(a.useBulb()); assert.equal(a.helps().bulb, 2)
+  finish(a); v.run(6000); a.next(); v.run(12000); assert.deepEqual(a.helps(), { bulb: 3, mouse: 3, cat: 1 }); assert.ok(j.canPlay)
+  const { w, ps: [c, b] } = room(['a', 'b'], 'dispetti', 0, { diff: 'tosta' })
   for (const c of b.solution.slice(0, 7)) b.placeCat(c)
   assert.equal(b.powers.length, 3); assert.ok(b.cast(0, 'a')); assert.equal(b.powers.length, 2)
-  finish(a); finish(b); w.run(6000); a.next(); w.run(12000)
-  assert.deepEqual(a.helps(), { bulb: 3, mouse: 3, cat: 1 }); assert.equal(b.powers.length, 0)
+  finish(c); finish(b); w.run(6000); c.next(); w.run(12000); assert.equal(b.powers.length, 0)
 })
 test('coop: pesciolini finiti chiude la partita; due che sbagliano la stessa casella ne perdono uno', () => {
   const { w, ps: [a, b] } = room(['a', 'b'], 'coop', 0, { rounds: 3 })
@@ -359,7 +360,7 @@ test('scadenza: due minuti e mezzo dal primo che finisce, nella difficoltà gius
   w.run(8000); assert.equal(a.room!.phase, 'result')
 })
 test('suggerimento: segnala prima una X messa sopra un gatto', () => {
-  const { ps: [a] } = room(['a', 'b'])
+  const { ps: [a] } = room(['a', 'b'], 'coop')
   a.setMarks([a.solution[2]], 1)
   assert.match(a.useBulb()!.text, /X è sbagliata/)
 })
