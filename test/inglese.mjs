@@ -16,7 +16,7 @@ async function check(p, where) {
       if (e.closest('.lingua') || ['SCRIPT', 'STYLE'].includes(e.tagName)) continue
       for (const n of e.childNodes) if (n.nodeType === 3 && n.textContent.trim()) t.push(n.textContent.trim())
       for (const a of ['aria-label', 'placeholder']) if (e.getAttribute(a)) t.push(e.getAttribute(a))
-      const q = e.getBoundingClientRect(); if (q.width && !e.closest('svg,.walker,.fog,#toast,.bubble,.pad') && (q.right > innerWidth + 1 || q.left < -1)) out.push(e.className || e.tagName)
+      const q = e.getBoundingClientRect(); if (e.matches('.g') && q.width && q.height < 8) out.push('gatto invisibile in ' + e.parentElement.className); if (q.width && !e.closest('svg,.walker,.fog,#toast,.bubble,.pad') && (q.right > innerWidth + 1 || q.left < -1)) out.push(e.className || e.tagName)
     }
     return { t, out, lang: document.documentElement.lang }
   })

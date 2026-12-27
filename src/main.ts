@@ -470,7 +470,12 @@ function drawPlay() {
     for (const c of curses) {
       let h = 0; for (const ch of c.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0
       if (c.p === 'nebbia') veil += `<div class="fog" style="left:${8 + h % 36}%;top:${8 + (h >>> 8) % 36}%;width:46%;height:46%">${icons.nebbia}</div>`
-      if (c.p === 'gatto') veil += `<div class="walker" style="top:${10 + h % 45}%">${cat(s.who(c.from).fur, 'felice')}</div>`
+      // Il gatto va avanti e indietro e lascia impronte che coprono le caselle; i tocchi passano comunque.
+      if (c.p === 'gatto') {
+        const top = 6 + h % 44
+        for (let i = 0; i < 8; i++) veil += `<div class="orma" style="left:${3 + i * 10}%;top:${top + (i % 2 ? 30 : 8) + (h >>> i + 6) % 9}%;rotate:${70 + (h >>> i) % 40}deg;animation-delay:${(.3 + i * .33).toFixed(2)}s">${icons.gatto}</div>`
+        veil += `<div class="walker" style="top:${top}%">${figure(s.who(c.from).fur, 'felice')}</div>`
+      }
     }
   }
   put('over', veil)

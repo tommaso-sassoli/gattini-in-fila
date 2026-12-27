@@ -43,5 +43,5 @@ Livello, nome e gatto restano sul telefono (`localStorage`). "Salva con un link"
 ## Prove
 - `npm ci`, poi `npm test`: regole e partite simulate con ritardi, messaggi persi, orologi sbagliati e telefoni spenti.
 - `npm run build && node test/phones.mjs`: quattro stanze da tre telefoni in un browser vero, con broker locale (serve Playwright).
-- `node test/rete.mjs`: guasti di rete. `node test/vibra.mjs`: vibrazione su iPhone. `node test/inglese.mjs`: tutte le schermate in inglese. `node test/salva.mjs`: link di salvataggio. `node test/tempo.mjs`: sfida a tempo e classifica. `node test/codice.mjs`: ingresso con il codice. `node test/aggiorna.mjs`: aggiornamento da soli. `node test/larghezza.mjs`: niente scorrimento di lato.
+- `node test/rete.mjs`: guasti di rete. `node test/vibra.mjs`: vibrazione su iPhone. `node test/inglese.mjs`: tutte le schermate in inglese. `node test/salva.mjs`: link di salvataggio. `node test/tempo.mjs`: sfida a tempo e classifica. `node test/dispetti.mjs`: i dispetti si vedono e passano. `node test/codice.mjs`: ingresso con il codice. `node test/aggiorna.mjs`: aggiornamento da soli. `node test/larghezza.mjs`: niente scorrimento di lato.
 - `node test/server.mjs`: broker e pagina locali per provare a mano.
