@@ -2,7 +2,7 @@
 
 Rompicapo di gatti da giocare in contemporanea, ognuno dal suo telefono. Una sola pagina, nessun server nostro, nessuna registrazione, nessuna pubblicità.
 
-**Modi:** gara, conquista, dispetti, tutti insieme, da soli, sfida del giorno (stessa griglia per tutti in quella data).
+**Modi:** gara, conquista, dispetti, tutti insieme, a tempo (da un minuto a 7 giorni, anche in momenti diversi), da soli, sfida del giorno (stessa griglia per tutti in quella data).
 
 ## Metterlo online con GitHub Pages
 **Modo semplice, dal browser**
@@ -27,6 +27,12 @@ I broker pubblici non garantiscono il servizio: ne basta uno raggiungibile da tu
 ## Punti
 In gara e dispetti: tanti punti quanti i giocatori al primo, uno in meno a ogni posto. Chi finisce **senza errori** prende +2 (in due giocatori +1); in conquista +3. Da soli e insieme, un livello senza errori regala un pesciolino al successivo. Dopo il primo arrivato gli altri hanno 90, 150 o 180 secondi secondo la difficoltà. I valori (`cleanBonus`, `LAST_CALL`) sono scelti in modo che ragionare e tirare a indovinare rendano più o meno uguale: vedi `test/bilancia.ts`, `test/bilancia-conquista.ts` (confronto fra regole) e `test/partite.ts` (partite intere con il motore vero).
 
+## Sfida a tempo
+Ognuno va avanti per conto suo su una serie di griglie ricavate dal codice della partita, quindi uguali per tutti. Stanza e schede restano sui broker come messaggi conservati (cifrati), così si entra e si vedono i punti anche se gli altri sono scollegati. Alla fine ogni telefono ricava la stessa classifica dalle schede.
+
+## Classifica pubblica
+Punti delle ultime 24 ore e degli ultimi 7 giorni, contati per ora: 1 per ogni gatto trovato da soli in una griglia finita, 3 in più senza errori. `src/classifica.ts`: ogni telefono lascia sui broker una scheda firmata (ECDSA, chiave sul telefono) con nome, gatto, punti e ora dell'ultima griglia, leggibile da chiunque; chi apre la classifica rimette le schede che su un broker mancano. Chi non vuole comparire si toglie dalla schermata Classifica. La firma impedisce di scrivere al posto di un altro, non di barare sui propri punti: per quello servirebbe un server.
+
 ## Lingue
 Italiano e inglese, scelta automatica dal telefono e modificabile dalla schermata iniziale. Ogni testo è scritto come `L('italiano', 'inglese')`.
 
@@ -36,5 +42,5 @@ Livello, nome e gatto restano sul telefono (`localStorage`). "Salva con un link"
 ## Prove
 - `npm ci`, poi `npm test`: regole e partite simulate con ritardi, messaggi persi, orologi sbagliati e telefoni spenti.
 - `npm run build && node test/phones.mjs`: quattro stanze da tre telefoni in un browser vero, con broker locale (serve Playwright).
-- `node test/rete.mjs`: guasti di rete. `node test/vibra.mjs`: vibrazione su iPhone. `node test/inglese.mjs`: tutte le schermate in inglese. `node test/salva.mjs`: link di salvataggio. `node test/codice.mjs`: ingresso con il codice. `node test/aggiorna.mjs`: aggiornamento da soli. `node test/larghezza.mjs`: niente scorrimento di lato.
+- `node test/rete.mjs`: guasti di rete. `node test/vibra.mjs`: vibrazione su iPhone. `node test/inglese.mjs`: tutte le schermate in inglese. `node test/salva.mjs`: link di salvataggio. `node test/tempo.mjs`: sfida a tempo e classifica. `node test/codice.mjs`: ingresso con il codice. `node test/aggiorna.mjs`: aggiornamento da soli. `node test/larghezza.mjs`: niente scorrimento di lato.
 - `node test/server.mjs`: broker e pagina locali per provare a mano.

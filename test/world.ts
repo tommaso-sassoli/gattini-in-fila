@@ -11,11 +11,16 @@ export class World {
   group = new Map<string, number>()
   asleep = new Set<string>()
   disk = new Map<string, string>()
+  kept = new Map<string, { id: string; e: string }>()
   constructor(public loss = 0) {}
+  /** Come un broker vero: a chi si collega arrivano le copie lasciate dagli altri. */
+  join(id: string) { const s = this.s.get(id)!; for (const k of this.kept.values()) if (k.id !== id) s.receive(JSON.parse(k.e), true); s.hello() }
   add(id: string, skew = 0) {
     const s = new Session(id, id, 0, false, {
-      send: (e: Envelope) => {
+      send: (e: Envelope, keep) => {
         if (this.off.has(id)) return
+        const slot = e.m.k === 'room' ? 'stanza' : id
+        if (keep) this.kept.set(slot, { id, e: JSON.stringify(e) }); else if (keep === false) this.kept.delete(slot)
         for (const o of this.s.keys()) if (o !== id && (this.group.get(o) ?? 0) === (this.group.get(id) ?? 0)) for (let k = 0; k < 2; k++)
           if (this.rnd() >= this.loss) this.q.push({ at: this.t + 30 + this.rnd() * 200, to: o, e: JSON.stringify(e) })
       },
@@ -47,5 +52,5 @@ export function room(ids: string[], mode: Mode = 'gara', loss = 0, cfg: Paramete
   return { w, ps }
 }
 export const finish = (s: Session) => { for (const c of s.solution) if (!s.cats().has(c)) s.placeCat(c) }
-export const wrongs = (s: Session) => [...Array(s.room!.n ** 2).keys()].filter(x => !s.solution.includes(x))
+export const wrongs = (s: Session) => [...Array(s.n ** 2).keys()].filter(x => !s.solution.includes(x))
 

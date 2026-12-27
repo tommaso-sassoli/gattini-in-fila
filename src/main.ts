@@ -6,7 +6,8 @@ import { L, lang } from './i18n'
 import { cat, cross, earShape, figure, fish, FURS, icons } from './art'
 import { COLOR_NAMES, type Step } from './game'
 import { Net, newCode, newId, readCode, showCode, validSecret } from './net'
-import { cleanBonus, Session, type Diff, type Env, type Mode, type Power, type Snap } from './session'
+import { Classifica } from './classifica'
+import { CLEAN_POINTS, cleanBonus, MAX_MINS, Session, type Diff, type Env, type Mode, type Power, type Snap } from './session'
 
 const $ = (id: string) => document.getElementById(id)
 const app = $('app')!
@@ -43,7 +44,15 @@ const MODES: Record<Exclude<Mode, 'solo'>, [string, string]> = {
   conquista: L(['Conquista', 'Una sola griglia. Chi trova il gatto si prende la zona, chi sbaglia resta fermo 5 secondi. Senza errori: +3.'], ['Conquest', 'One shared grid. Find a cat to claim its area; a mistake freezes you for 5 seconds. No mistakes: +3.']),
   dispetti: L(['Dispetti', 'Come la gara, ma ogni due gatti ricevi un dispetto da fare a qualcuno.'], ['Pranks', 'Like the race, but every two cats you get a prank to play on someone.']),
   coop: L(['Tutti insieme', 'Griglia e pesciolini in comune. Un livello senza errori regala un pesciolino al prossimo.'], ['All together', 'Shared grid, shared fish. Clear a level with no mistakes and the next one starts with an extra fish.']),
+  tempo: L(['A tempo', 'Scegli tu quanto dura: vince chi fa più punti. Stesse griglie per tutti, e si gioca anche in momenti diversi.'], ['Timed', 'You set how long it lasts: most points wins. Same grids for everyone, and you can play at different times.']),
 }
+const pointsRule = L(`Ogni gatto trovato vale 1 punto, ma solo quando finisci la griglia. Senza errori: +${CLEAN_POINTS}. I gatti trovati con l'aiuto non contano.`, `Each cat you find is worth 1 point, once the grid is finished. No mistakes: +${CLEAN_POINTS}. Cats found by the helper do not count.`)
+const points = (n: number) => `${n} ${n === 1 ? L('punto', 'point') : L('punti', 'points')}`
+const gridsText = (n: number) => `${n} ${n === 1 ? L('griglia', 'grid') : L('griglie', 'grids')}`
+const TIMES = [5, 15, 60, 1440, 10080]
+const duration = (m: number) => m % 1440 === 0 ? `${m / 1440 === 1 ? 24 : m / 1440} ${m === 1440 ? L('ore', 'hours') : L('giorni', 'days')}` : m % 60 === 0 ? `${m / 60} ${m === 60 ? L('ora', 'hour') : L('ore', 'hours')}` : `${m} min`
+/** Tempo che resta: secondi solo sotto l'ora. */
+const left = (ms: number) => { const m = Math.floor(Math.max(0, ms) / 60000); return m >= 1440 ? L(`${Math.floor(m / 1440)}g ${Math.floor(m % 1440 / 60)}h`, `${Math.floor(m / 1440)}d ${Math.floor(m % 1440 / 60)}h`) : m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : clock(ms) }
 const POWERS: Record<Power, string> = L({ nebbia: 'Nebbia', gatto: 'Zampette', sbiadito: 'Scolora' }, { nebbia: 'Fog', gatto: 'Paws', sbiadito: 'Fade' })
 const EMOJI = ['😹', '😻', '🙀', '😾', '👏']
 
@@ -51,6 +60,18 @@ const pid = store.get('pid') ?? (() => { const p = newId(); store.set('pid', p);
 const profile = { name: store.get('name') ?? '', fur: Number(store.get('fur') ?? 0), calm: store.get('calm') === '1' }
 
 let S: Session | null = null
+let view: 'home' | 'classifica' = 'home', span = 24
+const chart = new Classifica(store, () => profile)
+/** Ogni griglia finita conta una volta sola, in qualunque modo di gioco. */
+function count(s: Session) {
+  const e = s.earned()
+  if (!e) return
+  let seen: string[] = []
+  try { seen = JSON.parse(store.get('classifica.viste') ?? '[]') } catch { /* elenco rovinato: si ricomincia */ }
+  if (seen.includes(e.key)) return
+  store.set('classifica.viste', JSON.stringify([...seen, e.key].slice(-60)))
+  chart.record(e.pts, e.clean)
+}
 let net: Net | null = null
 let secret = ''
 let screen = ''
@@ -68,25 +89,25 @@ const env = (send: Env['send'], connected: () => boolean): Env => ({
 })
 
 // ---------- Entrare e uscire ----------
-async function enter(sec: string, create: boolean) {
+async function enter(sec: string, create: boolean, mode: Mode = 'gara') {
   secret = sec
   store.set('last', sec)
   store.set('tab', tab)
   history.replaceState(null, '', '#' + sec)
   let mine: Net | null = null
-  const s = new Session(pid, profile.name, profile.fur, profile.calm, env(e => mine?.send(e), () => !!mine?.connected), 'room.' + sec)
+  const s = new Session(pid, profile.name, profile.fur, profile.calm, env((e, keep) => mine?.send(e, keep), () => !!mine?.connected), 'room.' + sec)
   S = s
-  s.onChange = redraw
-  if (create) s.create('gara')
+  s.onChange = () => { count(s); redraw() }
+  if (create) s.create(mode)
   draw()
-  const n = await Net.open(sec, pid, e => { if (S === s) s.receive(e) }, draw, () => { if (S === s) s.hello() })
+  const n = await Net.open(sec, pid, (e, kept) => { if (S === s) s.receive(e, kept) }, draw, () => { if (S === s) s.hello() })
   if (S !== s) { n.close(); return }
   mine = net = n
   draw()
 }
 function solo() {
   S = new Session(pid, profile.name, profile.fur, profile.calm, env(() => {}, () => true), 'solo')
-  S.onChange = redraw
+  { const me = S; me.onChange = () => { count(me); redraw() } }
   if (S.room?.phase !== 'play') {
     const level = Number(store.get('level') ?? 1)
     S.create('solo'); S.startSolo(level)
@@ -97,7 +118,7 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(
 const dailyTime = () => Number(store.get('daily.' + today()) ?? 0)
 function daily() {
   S = new Session(pid, profile.name, profile.fur, profile.calm, env(() => {}, () => true), 'daily')
-  S.onChange = redraw
+  { const me = S; me.onChange = () => { count(me); redraw() } }
   if (S.room?.daily !== today()) { S.create('solo'); S.startDaily(today()) }
   draw()
 }
@@ -127,7 +148,7 @@ function leave() {
 }
 async function share() {
   const url = location.href
-  const code = showCode(secret), text = L(`${profile.name} ti sfida a Gattini in fila${code ? `. Codice della stanza: ${code}` : ''}`, `${profile.name} challenges you to Kittens in a Row${code ? `. Room code: ${code}` : ''}`)
+  const code = showCode(secret), r = S?.room, timed = r?.mode === 'tempo' ? duration(r.mins) : '', text = timed ? L(`${profile.name} ti sfida a Gattini in fila: ${timed} per fare più punti possibile${code ? `. Codice della sfida: ${code}` : ''}`, `${profile.name} challenges you to Kittens in a Row: ${timed} to score as many points as you can${code ? `. Challenge code: ${code}` : ''}`) : L(`${profile.name} ti sfida a Gattini in fila${code ? `. Codice della stanza: ${code}` : ''}`, `${profile.name} challenges you to Kittens in a Row${code ? `. Room code: ${code}` : ''}`)
   if (navigator.share) { try { await navigator.share({ title: TITLE, text, url }); return } catch (e) { if ((e as Error).name === 'AbortError') return } }
   try { await navigator.clipboard.writeText(url); toast(L('Link copiato: mandalo a chi vuoi', 'Link copied: send it to anyone you like')) } catch { prompt(L('Copia questo link', 'Copy this link'), url) }
 }
@@ -183,19 +204,41 @@ function homeHtml() {
   const guest = linkSecret(), last = !guest && validSecret(store.get('last') ?? ''), done = dailyTime(), lead = guest || last
   return `<div class="hero"><span>${figure(0)}</span><span>${figure(3, 'felice')}</span><span>${figure(1)}</span></div>
   <h1>${TITLE}</h1><p>${guest ? L('Ti hanno invitato in una stanza. Scegli nome e gatto, poi entra.', 'You are invited to a room. Pick a name and a cat, then join.') : L('Un rompicapo di gatti da giocare insieme, ognuno dal suo telefono.', 'A cat puzzle to play together, each on your own phone.')}</p>${found ? saveHtml() : ''}
-  <h2><label for="name">${L('Come ti chiami?', 'What is your name?')}</label></h2><input class="field" id="name" maxlength="14" autocomplete="given-name" value="${esc(profile.name)}">
+  <h2><label for="name">${L('Come ti chiami?', 'What is your name?')}</label></h2><input class="field" id="name" maxlength="14" autocomplete="given-name" value="${esc(profile.name)}">${chart.visible ? `<p class="muted sotto">${L('Si vede nella classifica pubblica.', 'Shown on the public leaderboard.')}</p>` : ''}
   <h2>${L('Il tuo gatto', 'Your cat')}</h2><div class="furs">${FURS.map((f, i) => `<button data-a="fur" data-v="${i}" aria-label="${f.name}" aria-pressed="${i === profile.fur}">${cat(i)}</button>`).join('')}</div>
-  <div class="stack">${lead ? `<button class="btn main" data-a="join">${guest ? L('Entra nella stanza', 'Join the room') : L('Torna nella vostra stanza', 'Back to your room')}</button>` : ''}<button class="btn ${lead ? '' : 'main'}" data-a="create">${lead ? L('Crea un\'altra stanza', 'Create another room') : L('Crea una stanza', 'Create a room')}</button>${guest ? '' : `<button class="btn" data-a="havecode">${L('Entra con un codice', 'Join with a code')}</button><div class="codice" id="codebox" hidden><input class="field" id="roomcode" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" aria-label="${L('Codice della stanza', 'Room code')}" placeholder="${L('Codice', 'Code')}"><button class="btn main" data-a="entercode">${L('Entra', 'Join')}</button></div>`}<button class="btn" data-a="daily">${L('Sfida del giorno', 'Daily challenge')}${done ? L(', fatta in ', ', solved in ') + clock(done) : ''}</button><button class="btn" data-a="solo">${L('Gioca da solo, livello', 'Play alone, level')} ${Number(store.get('level') ?? 1)}</button></div>
+  <div class="stack">${lead ? `<button class="btn main" data-a="join">${guest ? L('Entra nella stanza', 'Join the room') : backText()}</button>` : ''}<button class="btn ${lead ? '' : 'main'}" data-a="create">${lead ? L('Crea un\'altra stanza', 'Create another room') : L('Crea una stanza', 'Create a room')}</button>${guest ? '' : `<button class="btn" data-a="havecode">${L('Entra con un codice', 'Join with a code')}</button><div class="codice" id="codebox" hidden><input class="field" id="roomcode" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" aria-label="${L('Codice della stanza', 'Room code')}" placeholder="${L('Codice', 'Code')}"><button class="btn main" data-a="entercode">${L('Entra', 'Join')}</button></div>`}<button class="btn" data-a="timed">${L('Sfida a tempo', 'Timed challenge')}</button><button class="btn" data-a="chart">${L('Classifica', 'Leaderboard')}</button><button class="btn" data-a="daily">${L('Sfida del giorno', 'Daily challenge')}${done ? L(', fatta in ', ', solved in ') + clock(done) : ''}</button><button class="btn" data-a="solo">${L('Gioca da solo, livello', 'Play alone, level')} ${Number(store.get('level') ?? 1)}</button></div>
   <div class="panel suoni">${soundSwitch()}</div><div class="seg lingua" role="radiogroup" aria-label="Lingua / Language">${opt('lang', 'it', 'Italiano', lang === 'it', false)}${opt('lang', 'en', 'English', lang === 'en', false)}</div>
   <h2>${L('I tuoi progressi', 'Your progress')}</h2><p class="muted">${L('Si salvano da soli su questo telefono. Con il link li ritrovi anche altrove.', 'They are saved on this phone automatically. With the link you can get them back anywhere.')}</p>
   <div class="stack progressi"><button class="btn" data-a="save">${L('Salva con un link', 'Save with a link')}</button><button class="btn" data-a="havelink">${L('Ho già un link', 'I have a link')}</button><input class="field" id="savelink" hidden autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${L('Incolla qui il link', 'Paste the link here')}" placeholder="${L('Incolla qui il link', 'Paste the link here')}"></div><h2>${L('Regole', 'Rules')}</h2>${rules}`
+}
+/** Se la stanza di prima ha una sfida a tempo in corso, lo si vede già da qui. */
+function backText() {
+  try {
+    const o = JSON.parse(store.get('room.' + store.get('last')) ?? ''), rest = o.room.startAt + o.room.mins * 60000 - Date.now() - (o.offset ?? 0)
+    if (o.room.mode === 'tempo' && o.room.phase === 'play' && rest > 0) return L(`Torna alla sfida, restano ${left(rest)}`, `Back to the challenge, ${left(rest)} left`)
+  } catch { /* nessuna stanza salvata */ }
+  return L('Torna nella vostra stanza', 'Back to your room')
+}
+const chartHtml = `<div class="top"><button class="round" data-a="home" aria-label="${L('Indietro', 'Back')}">${icons.back}</button><span class="net" id="charton"></span></div>
+  <h1>${L('Classifica', 'Leaderboard')}</h1><div class="seg stack" role="radiogroup" id="span"></div><div class="panel stack" id="ranks"></div>
+  <p class="muted stack">${pointsRule} ${L('Contano tutti i modi di gioco.', 'Every game mode counts.')}</p>
+  <div class="panel stack" id="visible"></div>`
+const ago = (t: number) => { const m = Math.floor((Date.now() - t) / 60000); return m < 5 ? L('adesso', 'now') : m < 60 ? L(`${m} min fa`, `${m} min ago`) : m < 1440 ? L(`${Math.floor(m / 60)} ${m < 120 ? 'ora' : 'ore'} fa`, `${Math.floor(m / 60)} ${m < 120 ? 'hour' : 'hours'} ago`) : L(`${Math.floor(m / 1440)} ${m < 2880 ? 'giorno' : 'giorni'} fa`, `${Math.floor(m / 1440)} ${m < 2880 ? 'day' : 'days'} ago`) }
+function drawChart() {
+  const all = chart.rows(span), rows = all.map((x, i) => ({ ...x, pos: all.findIndex(y => y.pts === x.pts) + 1, i })).filter(x => x.i < 50 || x.me)
+  $('charton')!.className = 'net' + (chart.connected ? ' on' : ''); put('charton', chart.connected ? L('Collegato', 'Connected') : L('Mi collego…', 'Connecting…'))
+  put('span', opt('span', 24, L('Ultime 24 ore', 'Last 24 hours'), span === 24, false) + opt('span', 168, L('Ultimi 7 giorni', 'Last 7 days'), span === 168, false))
+  put('ranks', rows.length ? rows.map(x => `<div class="score posto${x.me ? ' io' : ''}"><b class="pos">${x.pos}</b><span class="av">${cat(x.fur, x.pos === 1 ? 'felice' : 'ok')}</span><span class="nm">${esc(x.name)}${x.me ? L(' (tu)', ' (you)') : ''}<small class="${Date.now() - x.at < 300000 ? 'ora' : ''}">${ago(x.at)} · ${gridsText(x.grids)}${x.clean ? L(`, ${x.clean} senza errori`, `, ${x.clean} with no mistakes`) : ''}</small></span><span class="tot">${x.pts}</span></div>`).join('')
+    : `<p>${chart.loaded ? L('Ancora nessuno in questo periodo. Finisci una griglia e sei in testa.', 'Nobody yet in this period. Finish a grid and you are in the lead.') : L('Cerco i punti degli altri…', 'Looking for everyone\'s points…')}</p>`)
+  put('visible', `<button class="sw" role="switch" data-a="visible" aria-checked="${chart.visible}"><i></i><span><b>${L('Compari in classifica', 'Appear on the leaderboard')}</b><br><span class="muted">${L('Chiunque apra il gioco vede nome, gatto, punti e quando hai giocato.', 'Anyone who opens the game sees your name, cat, points and when you played.')}</span></span></button>`)
 }
 const lobbyHtml = `<div class="top"><button class="round" data-a="leave" aria-label="${L('Esci dalla stanza', 'Leave the room')}">${icons.back}</button><button id="net" data-a="net"></button></div>
   <h2>${L('Chi c\'è', 'Who is here')}</h2><div class="panel" id="who"></div>
   <div id="code"></div><div class="stack"><button class="btn" data-a="share">${L('Invita con un link', 'Invite with a link')}</button></div>
   <h2>${L('A cosa giochiamo', 'Game mode')}</h2><div class="modes" role="radiogroup" id="modes"></div>
   <h2>${L('Difficoltà', 'Difficulty')}</h2><div class="seg" role="radiogroup" id="diff"></div>
-  <h2>${L('Quanti round', 'Rounds')}</h2><div class="seg" role="radiogroup" id="rounds"></div>
+  <div id="roundsbox"><h2>${L('Quanti round', 'Rounds')}</h2><div class="seg" role="radiogroup" id="rounds"></div></div>
+  <div id="minsbox" hidden><h2>${L('Quanto dura', 'How long')}</h2><div class="seg durata" role="radiogroup" id="mins"></div><div class="row altro"><label for="durn">${L('Oppure', 'Or')}</label><input class="field" id="durn" type="number" inputmode="numeric" min="1" max="999"><select class="field" id="duru" aria-label="${L('Unità', 'Unit')}"><option value="1">${L('minuti', 'minutes')}</option><option value="60">${L('ore', 'hours')}</option><option value="1440">${L('giorni', 'days')}</option></select></div><p class="muted stack">${pointsRule} ${L('Il tempo corre per tutti insieme, anche a gioco chiuso.', 'The clock runs for everyone at once, even with the game closed.')}</p></div>
   <h2><label for="stake">${L('Cosa rischia chi perde?', 'What does the loser have to do?')}</label></h2><input class="field" id="stake" maxlength="60" placeholder="${L('Per esempio: lava i piatti', 'For example: wash the dishes')}">
   <div class="stack panel" id="switches"></div><div class="stack" id="go"></div>`
 const playHtml = `<div class="top bar"><button class="round" data-a="leave" aria-label="${L('Esci', 'Leave')}">${icons.back}</button><div class="stat" id="round"></div><div class="fishes" id="fishes"></div><div class="stat hot" id="time"></div><button class="round" data-a="help" aria-label="${L('Regole', 'Rules')}">${icons.help}</button></div>
@@ -214,18 +257,19 @@ function redraw() {
 }
 function draw() {
   const r = S?.room
-  const want = !S ? 'home' : !r ? 'wait' : r.phase === 'lobby' || (r.phase === 'final' && r.mode === 'solo') ? 'lobby' : r.phase === 'final' ? 'final' : 'play:' + S.key
+  const want = !S ? view : !r ? 'wait' : r.phase === 'lobby' || (r.phase === 'final' && r.mode === 'solo') ? 'lobby' : r.phase === 'final' || S.timeUp ? 'final' : 'play:' + S.key
   if (want !== screen) {
     if (want === 'final' && screen.startsWith('play')) play('finale')
     screen = want; flash.until = 0; $('toast')!.className = ''; tip = null; aim = -1; stroke.on = false; tap.c = -1; peek = false; tool = 'x'
     app.className = (r?.mode === 'solo' ? 'solo ' : '') + (want.startsWith('play') ? 'play' : '')
-    app.innerHTML = want === 'home' ? homeHtml() : want === 'wait' ? `<div class="top"><button class="round" data-a="leave" aria-label="${L('Esci', 'Leave')}">${icons.back}</button><button id="net" data-a="net"></button></div><div class="hero"><span>${figure(profile.fur)}</span></div><h1>${L('Cerco la stanza', 'Looking for the room')}</h1><p id="waitmsg"></p>` : want === 'lobby' ? lobbyHtml : want === 'final' ? '<div id="final"></div>' : playHtml
+    app.innerHTML = want === 'home' ? homeHtml() : want === 'classifica' ? chartHtml : want === 'wait' ? `<div class="top"><button class="round" data-a="leave" aria-label="${L('Esci', 'Leave')}">${icons.back}</button><button id="net" data-a="net"></button></div><div class="hero"><span>${figure(profile.fur)}</span></div><h1>${L('Cerco la stanza', 'Looking for the room')}</h1><p id="waitmsg"></p>` : want === 'lobby' ? lobbyHtml : want === 'final' ? '<div id="final"></div>' : playHtml
     if (want.startsWith('play')) buildBoard()
     scrollTo(0, 0)
     app.classList.remove('nuovo'); void app.offsetWidth; app.classList.add('nuovo')
   }
   if ($('net')) { $('net')!.className = 'net' + (net?.connected ? ' on' : ''); put('net', net?.connected ? L('Collegato', 'Connected') : L('Mi collego…', 'Connecting…')) }
   if (want === 'wait') put('waitmsg', net?.connected ? (showCode(secret) ? L(`Codice ${showCode(secret)}. `, `Code ${showCode(secret)}. `) : '') + L('Appena chi ti ha invitato apre il gioco, entri da solo. Se è già dentro, controlla che il codice sia giusto.', 'You will join as soon as the person who invited you opens the game. If they are already in, check the code.') : L('Mi sto collegando. Se non succede nulla, prova un\'altra rete o passa dal Wi-Fi ai dati.', 'Connecting. If nothing happens, try another network or switch from Wi-Fi to mobile data.'))
+  if (want === 'classifica') drawChart()
   if (want === 'lobby') drawLobby()
   if (want === 'final') drawFinal()
   if (want.startsWith('play')) drawPlay()
@@ -240,18 +284,23 @@ function drawLobby() {
   put('modes', (Object.keys(MODES) as (keyof typeof MODES)[]).map(m => `<button class="mode" role="radio" data-a="mode" data-v="${m}" aria-checked="${r.mode === m}" ${lead ? '' : 'disabled'}><b>${MODES[m][0]}</b><span class="muted">${MODES[m][1]}</span></button>`).join(''))
   put('diff', ([['morbida', L('Morbida', 'Gentle')], ['giusta', L('Giusta', 'Medium')], ['tosta', L('Tosta', 'Tough')]] as const).map(([v, l]) => opt('diff', v, l, r.diff === v, !lead)).join(''))
   put('rounds', [1, 3, 5, 7].map(v => opt('rounds', v, String(v), r.rounds === v, !lead)).join(''))
+  const timed = r.mode === 'tempo', dn = $('durn') as HTMLInputElement, du = $('duru') as HTMLSelectElement
+  $('roundsbox')!.hidden = timed; $('minsbox')!.hidden = !timed
+  put('mins', TIMES.map(v => opt('mins', v, duration(v), r.mins === v, !lead)).join(''))
+  dn.disabled = du.disabled = !lead
+  if (document.activeElement !== dn && document.activeElement !== du) { const u = r.mins % 1440 === 0 && r.mins > 1440 ? 1440 : r.mins % 60 === 0 ? 60 : 1; dn.value = String(r.mins / u); du.value = String(u) }
   const st = $('stake') as HTMLInputElement
   st.disabled = !lead
   if (document.activeElement !== st) st.value = r.stake
-  put('switches', `<button class="sw" role="switch" data-a="handicap" aria-checked="${r.handicap}" ${lead ? '' : 'disabled'}><i></i><span><b>${L('Vantaggio automatico', 'Auto handicap')}</b><br><span class="muted">${L('Chi è in testa parte qualche secondo dopo.', 'Whoever is ahead starts a few seconds later.')}</span></span></button><button class="sw" role="switch" data-a="calm" aria-checked="${s.me.calm}"><i></i><span><b>${L('Niente dispetti a me', 'No pranks on me')}</b><br><span class="muted">${L('Vale solo per te.', 'Only affects you.')}</span></span></button>`)
+  put('switches', `${timed ? '' : `<button class="sw" role="switch" data-a="handicap" aria-checked="${r.handicap}" ${lead ? '' : 'disabled'}><i></i><span><b>${L('Vantaggio automatico', 'Auto handicap')}</b><br><span class="muted">${L('Chi è in testa parte qualche secondo dopo.', 'Whoever is ahead starts a few seconds later.')}</span></span></button>`}<button class="sw" role="switch" data-a="calm" aria-checked="${s.me.calm}"><i></i><span><b>${L('Niente dispetti a me', 'No pranks on me')}</b><br><span class="muted">${L('Vale solo per te.', 'Only affects you.')}</span></span></button>`)
   $('modes')!.classList.toggle('fixed', !lead)
   const n = s.online.length
-  put('go', lead ? `<button class="btn main" data-a="start" ${n > 1 ? '' : 'disabled'}>${n > 1 ? L(`Si comincia in ${n}`, `Start with ${n} players`) : L('Aspetto che entri qualcuno', 'Waiting for someone to join')}</button>` : `<p>${L(`Decide ${esc(s.who(s.leader).name)}. Aspetta il via.`, `${esc(s.who(s.leader).name)} decides. Wait for the start.`)}</p>`)
+  put('go', lead ? `<button class="btn main" data-a="start" ${n > 1 || timed ? '' : 'disabled'}>${timed && n < 2 ? L('Comincia, gli altri entrano dopo', 'Start, others can join later') : n > 1 ? L(`Si comincia in ${n}`, `Start with ${n} players`) : L('Aspetto che entri qualcuno', 'Waiting for someone to join')}</button>` : `<p>${L(`Decide ${esc(s.who(s.leader).name)}. Aspetta il via.`, `${esc(s.who(s.leader).name)} decides. Wait for the start.`)}</p>`)
 }
 
 /** Misure in pixel interi: caselle e spazi tutti uguali, e niente può allargarli. */
 function fitBoard() {
-  const b = $('board'), n = S?.room?.n
+  const b = $('board'), n = S?.room && S.n
   if (!b || !n) return
   const w = b.parentElement!.clientWidth - 16, gap = w < 300 ? 2 : 3, cell = Math.floor((w - gap * (n - 1)) / n)
   if (cell < 1) return
@@ -331,6 +380,7 @@ function place(c: number) {
 
 const progress = (s: Session, id: string, x: Snap | undefined) => {
   const r = s.room!
+  if (r.mode === 'tempo') return points(s.standings().find(x => x.id === id)?.pts ?? 0)
   if (r.mode === 'conquista' || r.mode === 'coop') { let k = 0; for (const o of s.cats().values()) if (o === id) k++; return r.mode === 'coop' ? `${k} ${k === 1 ? L('trovato', 'found') : L('trovati', 'found')}` : `${k} ${k === 1 ? L('zona', 'area') : L('zone', 'areas')}` }
   return !x ? L('in arrivo', 'joining') : x.done ? L('finito!', 'done!') : x.out ? L('fuori', 'out') : `${x.cats.length} ${L('su', 'of')} ${r.n}`
 }
@@ -351,14 +401,17 @@ function drawPlay() {
   if (won && !heard.won && heard.key === s.key) play('risolto')
   heard = { key: s.key, won, wait: heard.key === s.key ? heard.wait : 0, curses: heard.key === s.key ? heard.curses : 0 }
   const endT = s.me.done || s.me.out || now
-  put('round', `${r.daily ? L('Sfida', 'Daily') : r.mode === 'solo' ? L('Livello', 'Level') : 'Round'}<b>${r.daily ? L(r.daily.slice(8) + '/' + r.daily.slice(5, 7), r.daily.slice(5, 7) + '/' + r.daily.slice(8)) : r.round}${r.mode === 'solo' ? '' : '/' + r.rounds}</b>`)
-  put('time', `${L('Tempo', 'Time')}<b>${over && !s.me.done && !s.me.out ? '–' : clock(endT - r.startAt)}</b>`)
+  if (r.mode === 'tempo') put('round', `${L('Griglia', 'Grid')}<b>${s.me.run.i + 1}</b>`)
+  else put('round', `${r.daily ? L('Sfida', 'Daily') : r.mode === 'solo' ? L('Livello', 'Level') : 'Round'}<b>${r.daily ? L(r.daily.slice(8) + '/' + r.daily.slice(5, 7), r.daily.slice(5, 7) + '/' + r.daily.slice(8)) : r.round}${r.mode === 'solo' ? '' : '/' + r.rounds}</b>`)
+  if (r.mode === 'tempo') put('time', `${L('Restano', 'Left')}<b>${left(s.endAt - Math.max(now, r.startAt))}</b>`)
+  else put('time', `${L('Tempo', 'Time')}<b>${over && !s.me.done && !s.me.out ? '–' : clock(endT - r.startAt)}</b>`)
   put('fishes', s.maxLives ? Array.from({ length: s.maxLives }, (_, i) => `<span>${fish(i < s.lives)}</span>`).join('') : '')
-  app.classList.toggle('many', r.roster.length > 3)
-  put('rivals', r.mode === 'solo' ? '' : r.roster.map(id => {
+  const rivals = r.mode === 'tempo' ? s.standings().map(x => x.id) : r.roster
+  app.classList.toggle('many', rivals.length > 3)
+  put('rivals', r.mode === 'solo' ? '' : rivals.map(id => {
     const p = s.snapOf(id), x = s.live(id), re = p?.react && Math.abs(now - p.react.t) < 4000 ? `<span class="bubble">${EMOJI.includes(p.react.e) ? p.react.e : ''}</span>` : ''
     const can = aim >= 0 && s.targets().includes(id)
-    return `<button class="rival ${s.isOnline(id) ? '' : 'off'} ${can ? 'aim' : ''}" data-a="hit" data-v="${esc(id)}"><span class="av">${cat(s.who(id).fur, x?.done ? 'felice' : x?.out ? 'ko' : 'ok')}</span><div><div class="nm">${id === pid ? L('Tu', 'You') : esc(s.who(id).name)}</div><div class="sub">${s.isOnline(id) ? progress(s, id, x) : L('via', 'away')}</div></div>${re}</button>`
+    return `<button class="rival ${s.isOnline(id) ? '' : 'off'} ${can ? 'aim' : ''}" data-a="hit" data-v="${esc(id)}"><span class="av">${cat(s.who(id).fur, x?.done ? 'felice' : x?.out ? 'ko' : 'ok')}</span><div><div class="nm">${id === pid ? L('Tu', 'You') : esc(s.who(id).name)}</div><div class="sub">${s.isOnline(id) || r.mode === 'tempo' ? progress(s, id, x) : L('via', 'away')}</div></div>${re}</button>`
   }).join(''))
   const found = new Map([...cats].map(([c, id]) => [g.reg[c], id]))
   put('tab', g.pal.map((p, k) => `<span>${found.has(k) ? cat(s.who(found.get(k)!).fur, 'felice') : earShape(`var(--c${p})`)}</span>`).join(''))
@@ -388,15 +441,18 @@ function drawPlay() {
 
   // Sopra la griglia: conto alla rovescia, attese, dispetti.
   const wait = s.myStart - now
-  const left = !over && s.playing ? Math.max(0, Math.ceil(wait / 1000)) : 0
-  if (left !== heard.wait && r.mode !== 'solo') { if (left && left <= 3) play('conto'); else if (!left && !over) play('via') }
-  heard.wait = left
+  const secs = !over && s.playing ? Math.max(0, Math.ceil(wait / 1000)) : 0
+  if (secs !== heard.wait && r.mode !== 'solo') { if (secs && secs <= 3) play('conto'); else if (!secs && !over) play('via') }
+  heard.wait = secs
   if (curses.length > heard.curses) play('dispetto')
   heard.curses = curses.length
   let veil = ''
   if (!over) {
     if (!s.playing) veil = `<div class="veil"><p>${L('Partita in corso.<br>Entri dal prossimo round.', 'Round in progress.<br>You join from the next one.')}</p></div>`
     else if (wait > 0) veil = `<div class="veil"><b>${Math.ceil(wait / 1000)}</b>${now > r.startAt ? `<p>${L('Sei in testa: gli altri hanno un po\' di vantaggio.', 'You are ahead: the others get a head start.')}</p>` : ''}</div>`
+    else if (r.mode === 'tempo' && now >= s.endAt) veil = `<div class="veil light"><p><strong>${L('Tempo scaduto!', 'Time is up!')}</strong><br>${L('Conto i punti.', 'Counting the points.')}</p></div>`
+    else if (r.mode === 'tempo' && s.me.done) veil = `<div class="veil light"><p><strong>+${points(s.earned()?.pts ?? 0)}${s.me.errs.length ? '' : L(', senza errori!', ', no mistakes!')}</strong><br>${L('Arriva la prossima griglia.', 'Next grid coming up.')}</p></div>`
+    else if (r.mode === 'tempo' && s.me.out) veil = `<div class="veil light"><p><strong>${L('Pesciolini finiti', 'Out of fish')}</strong><br>${L('Questa griglia non vale. Arriva la prossima.', 'No points for this grid. Next one coming up.')}</p></div>`
     else if (s.blockedUntil > now) veil = `<div class="veil light"><b>${Math.ceil((s.blockedUntil - now) / 1000)}</b><p>${L('Fermo!', 'Frozen!')}</p></div>`
     else if (r.mode !== 'solo' && s.me.done) veil = `<div class="veil light"><p><strong>${s.me.errs.length ? L('Finito!', 'Done!') : L('Finito senza errori!', 'Done with no mistakes!')}</strong><br>${L('Aspettiamo gli altri', 'Waiting for the others')}${s.deadline ? L(', ancora ', ', time left: ') + clock(s.deadline - now) : ''}.</p></div>`
     else if (r.mode !== 'solo' && s.me.out) veil = `<div class="veil light"><p><strong>${L('Pesciolini finiti', 'Out of fish')}</strong><br>${L('Ogni errore ne costa uno: per questo round sei fuori. Aspetta gli altri.', 'Each mistake costs one: you are out for this round. Wait for the others.')}</p></div>`
@@ -426,11 +482,11 @@ function drawPlay() {
   put('reacts', r.mode === 'solo' ? '' : EMOJI.map(e => `<button data-a="react" data-v="${e}" aria-label="${L('Reazione', 'Reaction')} ${e}">${e}</button>`).join(''))
 
   let sheet = ''
-  if (helpOpen) sheet = `<div class="sheet"><div role="dialog" aria-label="${L('Regole', 'Rules')}"><h1>${r.mode === 'solo' ? L('Regole', 'Rules') : MODES[r.mode][0]}</h1>${r.mode === 'solo' ? '' : `<p>${MODES[r.mode][1]}</p>`}<div class="panel">${rules}<br>${helpRules}</div><div class="panel suoni">${soundSwitch()}</div><button class="btn main" data-a="help">${L('Ho capito', 'Got it')}</button>${s.leading && r.mode !== 'solo' && !over ? `<button class="btn" data-a="close">${L('Chiudi questo round', 'End this round')}</button>` : ''}</div></div>`
+  if (helpOpen) sheet = `<div class="sheet"><div role="dialog" aria-label="${L('Regole', 'Rules')}"><h1>${r.mode === 'solo' ? L('Regole', 'Rules') : MODES[r.mode][0]}</h1>${r.mode === 'solo' ? '' : `<p>${MODES[r.mode][1]}${r.mode === 'tempo' ? ' ' + pointsRule : ''}</p>`}<div class="panel">${rules}<br>${helpRules}</div><div class="panel suoni">${soundSwitch()}</div><button class="btn main" data-a="help">${L('Ho capito', 'Got it')}</button>${s.leading && r.mode !== 'solo' && !over ? `<button class="btn" data-a="close">${r.mode === 'tempo' ? L('Chiudi la sfida adesso', 'End the challenge now') : L('Chiudi questo round', 'End this round')}</button>` : ''}</div></div>`
   else if (over) sheet = peek ? `<div class="peek"><button class="btn main" data-a="peek">${L('Torna al risultato', 'Back to the result')}</button></div>` : resultHtml(s)
   put('sheet', sheet)
 }
-const solvedByMe = (s: Session) => s.cats().size === s.room!.n
+const solvedByMe = (s: Session) => s.cats().size === s.n
 
 function board(s: Session, plus: Record<string, number> | null) {
   const r = s.room!
@@ -440,16 +496,17 @@ function resultHtml(s: Session) {
   const r = s.room!, x = r.last!
   const name = (id?: string) => id === pid ? L('Hai vinto tu', 'You win') : L(`Vince ${esc(s.who(id ?? '').name)}`, `${esc(s.who(id ?? '').name)} wins`)
   let title: string, body: string, btn: string
+  const e = s.earned(), got = e && chart.visible ? `<p class="muted">+${points(e.pts)} ${L('in classifica', 'on the leaderboard')}</p>` : ''
   const spotless = x.ok && !!x.clean?.length
   const star = spotless ? `<p class="clean">${fish(true)} ${L('Nessun errore!', 'No mistakes!')}</p>` : ''
   const gift = spotless ? L(' Al prossimo livello hai un pesciolino in più.', ' You get an extra fish on the next level.') : ''
   if (r.daily) {
     title = x.ok ? L('Sfida del giorno fatta!', 'Daily challenge done!') : L('Pesciolini finiti', 'Out of fish')
-    body = x.ok ? `${star}<p>${L(`Ci hai messo ${clock(s.me.done - r.startAt)}. Manda il tempo agli altri: la griglia di oggi è uguale per tutti.`, `Your time: ${clock(s.me.done - r.startAt)}. Send it to the others: today's grid is the same for everyone.`)}</p>` : `<p>${L('Puoi riprovare: il tempo riparte da zero.', 'You can try again: the clock restarts from zero.')}</p>`
+    body = x.ok ? `${star}${got}<p>${L(`Ci hai messo ${clock(s.me.done - r.startAt)}. Manda il tempo agli altri: la griglia di oggi è uguale per tutti.`, `Your time: ${clock(s.me.done - r.startAt)}. Send it to the others: today's grid is the same for everyone.`)}</p>` : `<p>${L('Puoi riprovare: il tempo riparte da zero.', 'You can try again: the clock restarts from zero.')}</p>`
     btn = x.ok ? `<button class="btn main" data-a="sharedaily">${L('Manda il tuo tempo', 'Send your time')}</button><button class="btn" data-a="leave">${L('Torna all\'inizio', 'Back to start')}</button>` : `<button class="btn main" data-a="retry">${L('Riprova', 'Try again')}</button>`
   } else if (r.mode === 'solo') {
     title = x.ok ? L('Risolto!', 'Solved!') : L('Pesciolini finiti', 'Out of fish')
-    body = x.ok ? `${star}<p>${L('Livello', 'Level')} ${r.round} ${L('in', 'in')} ${clock(s.me.done - r.startAt)}.${gift}</p>` : `<p>${L('Riprova con la stessa griglia.', 'Try the same grid again.')}</p>`
+    body = x.ok ? `${star}${got}<p>${L('Livello', 'Level')} ${r.round} ${L('in', 'in')} ${clock(s.me.done - r.startAt)}.${gift}</p>` : `<p>${L('Riprova con la stessa griglia.', 'Try the same grid again.')}</p>`
     btn = `<button class="btn main" data-a="${x.ok ? 'level' : 'retry'}">${x.ok ? L('Prossimo livello', 'Next level') : L('Riprova', 'Try again')}</button>`
   } else {
     if (r.mode === 'coop') { title = x.ok ? L('Livello superato', 'Level cleared') : L('Pesciolini finiti', 'Out of fish'); body = `${star}<p>${passedText(r.passed, r.rounds)}.${r.round < r.rounds ? gift : ''}</p>` }
@@ -464,8 +521,8 @@ function resultHtml(s: Session) {
   return `<div class="sheet"><div role="dialog" aria-label="${L('Risultato', 'Result')}"><h1>${title}</h1>${body}<div class="stack">${btn}<button class="btn" data-a="peek">${L('Guarda la griglia', 'Look at the grid')}</button></div></div></div>`
 }
 function drawFinal() {
-  const s = S!, r = s.room!, lead = s.leading
-  const rank = Object.entries(r.scores).sort((a, b) => b[1] - a[1])
+  const s = S!, r = s.room!, lead = s.leading, timed = r.mode === 'tempo', table = timed ? s.standings() : []
+  const rank = timed ? table.map(x => [x.id, x.pts] as [string, number]) : Object.entries(r.scores).sort((a, b) => b[1] - a[1])
   const pos = (v: number) => 1 + rank.filter(x => x[1] > v).length
   const winners = rank.filter(x => pos(x[1]) === 1), low = rank.at(-1)![1], losers = rank.filter(x => x[1] === low)
   const nm = (id: string) => esc(s.who(id).name)
@@ -473,9 +530,9 @@ function drawFinal() {
   if (r.mode === 'coop') html = `<div class="hero">${rank.map(([id]) => `<span>${figure(s.who(id).fur, r.passed ? 'felice' : 'ko')}</span>`).join('')}</div><h1>${r.passed === r.rounds ? L('Tutti i livelli superati!', 'All levels cleared!') : passedText(r.passed, r.rounds)}</h1><p>${r.passed === r.rounds ? L('Provate la difficoltà più alta.', 'Try a harder difficulty.') : L('I pesciolini erano in comune: la colpa è di tutti.', 'You shared the fish, so you share the blame.')}</p>`
   else {
     const show = rank.slice(0, 3), order = show.length === 3 ? [show[1], show[0], show[2]] : show
-    html = `<h1>${winners.length > 1 ? L(`Parità tra ${winners.map(x => nm(x[0])).join(' e ')}`, `Tie between ${winners.map(x => nm(x[0])).join(' and ')}`) : winners[0][0] === pid ? L('Hai vinto tu!', 'You win!') : L(`Ha vinto ${nm(winners[0][0])}`, `${nm(winners[0][0])} wins!`)}</h1>
+    html = `<h1>${rank.length === 1 ? L(`Hai fatto ${points(rank[0][1])}`, `You scored ${points(rank[0][1])}`) : winners.length > 1 ? L(`Parità tra ${winners.map(x => nm(x[0])).join(' e ')}`, `Tie between ${winners.map(x => nm(x[0])).join(' and ')}`) : winners[0][0] === pid ? L('Hai vinto tu!', 'You win!') : L(`Ha vinto ${nm(winners[0][0])}`, `${nm(winners[0][0])} wins!`)}</h1>
     <div class="podium">${order.map(([id, v]) => `<div><div class="av">${cat(s.who(id).fur, pos(v) === 1 ? 'felice' : 'ok')}</div><div class="nm">${nm(id)}</div><div class="step" style="height:${[120, 90, 68][pos(v) - 1]}px">${v}<small>${v === 1 ? L('punto', 'point') : L('punti', 'points')}</small></div></div>`).join('')}</div>
-    ${rank.length > 3 ? `<div class="panel">${board(s, null)}</div>` : ''}
+    ${timed ? `<div class="panel">${table.map(x => `<div class="score posto"><b class="pos">${pos(x.pts)}</b><span class="nm">${nm(x.id)}<small>${gridsText(x.grids)}${x.clean ? L(`, ${x.clean} senza errori`, `, ${x.clean} with no mistakes`) : ''}</small></span><span class="tot">${x.pts}</span></div>`).join('')}</div><p class="muted stack">${L(`Sfida di ${duration(r.mins)}. Chi ha giocato senza rete porta i suoi punti appena si ricollega.`, `${duration(r.mins)} challenge. Anyone who played offline brings their points when they reconnect.`)}</p>` : rank.length > 3 ? `<div class="panel">${board(s, null)}</div>` : ''}
     ${r.stake && winners.length < rank.length ? `<h2>${L(`${losers.map(x => nm(x[0])).join(' e ')}, ${losers.length > 1 ? 'vi' : 'ti'} tocca:`, `${losers.map(x => nm(x[0])).join(' and ')}, your turn to:`)}</h2><p class="stake panel">${esc(r.stake)}</p>` : ''}`
   }
   put('final', `${html}<div class="stack">${lead ? `<button class="btn main" data-a="lobby">${L('Rivincita', 'Rematch')}</button>` : s.leader === pid ? `<p>${L('Chi ha creato la stanza è uscito: tra pochi secondi puoi far partire tu la rivincita.', 'The room owner has left: in a few seconds you can start the rematch.')}</p>` : `<p>${L(`Per la rivincita aspetta ${nm(s.leader)}.`, `Wait for ${nm(s.leader)} to start a rematch.`)}</p>`}<button class="btn" data-a="leave">${L('Esci', 'Leave')}</button></div>`)
@@ -499,8 +556,14 @@ app.addEventListener('click', e => {
     case 'create': if (needName()) enter(newCode(), true); break
     case 'join': if (needName()) enter(linkSecret() || store.get('last')!, false); break
     case 'daily': if (needName()) daily(); break
+    case 'timed': if (needName()) enter(newCode(), true, 'tempo'); break
+    case 'chart': needName(true); view = 'classifica'; chart.watch(); draw(); break
+    case 'home': view = 'home'; chart.unwatch(); draw(); break
+    case 'span': span = +v; draw(); break
+    case 'visible': chart.setVisible(!chart.visible); break
+    case 'mins': s.configure({ mins: +v }); break
     case 'sharedaily': shareDaily(); break
-    case 'close': if (confirm(L('Chiudere il round per tutti? Contano i punti fatti fin qui.', 'End the round for everyone? Points earned so far will count.'))) { helpOpen = false; s.closeRound() } break
+    case 'close': if (confirm(s.timed ? L('Chiudere la sfida per tutti adesso?', 'End the challenge for everyone now?') : L('Chiudere il round per tutti? Contano i punti fatti fin qui.', 'End the round for everyone? Points earned so far will count.'))) { helpOpen = false; s.closeRound() } break
     case 'save': if (needName()) shareSave(); break
     case 'havelink': { const i = $('savelink') as HTMLInputElement; i.hidden = false; i.focus(); break }
     case 'load': loadSave(); break
@@ -510,7 +573,7 @@ app.addEventListener('click', e => {
     case 'noload': closeSave(); break
     case 'copysave': copy(foundLink, L('Link copiato: ora incollalo nel gioco aperto dall\'icona', 'Link copied: now paste it in the app')); break
     case 'solo': if (needName()) solo(); break
-    case 'leave': if (!s?.room || s.room.phase !== 'play' || s.room.mode === 'solo' || confirm(L('Esci dalla partita? Puoi rientrare con lo stesso codice o link.', 'Leave the match? You can come back with the same code or link.'))) leave(); break
+    case 'leave': if (!s?.room || s.room.phase !== 'play' || s.room.mode === 'solo' || s.timeUp || confirm(s.timed ? L('Esci? Il tempo continua a scorrere. Puoi rientrare con lo stesso codice o link.', 'Leave? The clock keeps running. You can come back with the same code or link.') : L('Esci dalla partita? Puoi rientrare con lo stesso codice o link.', 'Leave the match? You can come back with the same code or link.'))) leave(); break
     case 'net': alert(net ? `${L('Servizi di collegamento (ne basta uno, lo stesso per tutti):', 'Connection services (one is enough, the same for everyone):')}\n\n${net.report().join('\n')}` : L('Collegamento in corso', 'Connecting')); break
     case 'share': share(); break
     case 'easy': s.configure({ easy: { ...s.room!.easy, [v]: !s.room!.easy[v] } }); break
@@ -548,6 +611,7 @@ app.addEventListener('input', e => { const t = e.target as HTMLInputElement; if 
 app.addEventListener('change', e => {
   const t = e.target as HTMLInputElement
   if (t.id === 'savelink' && t.value.trim() && !readSave(t.value)) toast(L('Questo non è un link di salvataggio completo', 'This is not a complete save link'))
+  if (t.id === 'durn' || t.id === 'duru') S?.configure({ mins: Math.min(MAX_MINS, Math.max(1, Math.round(Number(($('durn') as HTMLInputElement).value) || 1) * Number(($('duru') as HTMLSelectElement).value))) })
   if (t.id === 'stake') S?.configure({ stake: t.value.trim() })
   if (t.id === 'name') { profile.name = t.value.trim(); store.set('name', profile.name) }
 })
@@ -563,8 +627,8 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden && net) { net.wake(); S?.hello() } })
 window.addEventListener('hashchange', () => { if (linkSecret() !== secret) { if (net) net.close(); net = null; S = null; screen = ''; draw() } if (!S) offerSave(location.hash) })
 setInterval(() => {
-  if (!S) return
-  S.tick()
+  if (!S) { if (view === 'classifica') draw(); return }
+  S.tick(); count(S)
   keepAwake(S.room?.phase === 'play')
   if (S.room?.daily && S.room.last?.ok && !store.get('daily.' + S.room.daily)) store.set('daily.' + S.room.daily, String(S.me.done - S.room.startAt))
   else if (S.room?.mode === 'solo' && !S.room.daily && S.room.phase === 'result' && S.room.last?.ok) store.set('level', String(Math.max(Number(store.get('level') ?? 1), S.room.round + 1)))
@@ -575,6 +639,9 @@ if (linkSecret() && profile.name && store.get('room.' + linkSecret())) enter(lin
 else if (!offerSave(location.hash)) {
   if (location.hash.startsWith('#salva=')) { closeSave(); toast(L('Il link di salvataggio è incompleto: copialo di nuovo per intero', 'The save link is incomplete: copy it again in full')) } else draw()
 }
-const freeToUpdate = () => !S && !net && !(document.activeElement instanceof HTMLInputElement)
+chart.onChange = () => { if (!S && view === 'classifica') redraw() }
+// I broker possono svuotarsi: chi ha giocato negli ultimi giorni rimette la sua scheda a ogni apertura.
+setTimeout(() => chart.announce(), 2500)
+const freeToUpdate = () => !S && !net && view === 'home' && !(document.activeElement instanceof HTMLInputElement)
 void update(freeToUpdate)
 document.addEventListener('visibilitychange', () => { if (!document.hidden) void update(freeToUpdate) })

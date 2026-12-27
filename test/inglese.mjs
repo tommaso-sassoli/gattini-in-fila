@@ -53,6 +53,8 @@ async function alone() {
   await p.waitForSelector('.sheet'); await check(p, 'solo-perso'); await p.click('[data-a=retry]'); await p.click('[data-a=leave]')
   await p.click('[data-a=daily]'); await ready(p); await check(p, 'giorno'); for (const c of await solution(p)) await place(p, c)
   await p.waitForSelector('.sheet'); await check(p, 'giorno-esito'); await p.click('.sheet [data-a=leave]')
+  await p.click('[data-a=chart]'); await p.waitForSelector('.posto'); await check(p, 'classifica'); await p.click('[data-a=home]')
+  await p.click('[data-a=timed]'); await p.waitForSelector('.net.on'); await check(p, 'tempo-stanza'); await p.click('[data-a=start]'); await ready(p); for (const c of await solution(p)) await place(p, c); await check(p, 'tempo-punti'); await ready(p); await p.click('[data-a=help]'); await check(p, 'tempo-regole'); p.on('dialog', d => d.accept()); await p.waitForTimeout(500); await p.click('[data-a=close]'); await p.waitForSelector('#final h1'); await check(p, 'tempo-finale'); await p.click('[data-a=leave]')
   await p.click('[data-a=lang][data-v=it]'); await p.waitForFunction(() => document.documentElement.lang === 'it')
   const h = await p.textContent('h1'); if (h !== 'Gattini in fila') bad.push(['cambio lingua', h])
   await p.reload(); if (await p.evaluate(() => document.documentElement.lang) !== 'it') bad.push(['lingua non ricordata'])

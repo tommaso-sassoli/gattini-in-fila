@@ -3,7 +3,7 @@
 // quindi un messaggio perso si ripara da solo con la scheda successiva.
 import { type Grid, decodeGrid, encodeGrid, generate, hint, mulberry32, obvious, solve, type Step } from './game'
 
-export type Mode = 'solo' | 'gara' | 'conquista' | 'dispetti' | 'coop'
+export type Mode = 'solo' | 'gara' | 'conquista' | 'dispetti' | 'coop' | 'tempo'
 export type Diff = 'morbida' | 'giusta' | 'tosta'
 export type Power = 'nebbia' | 'gatto' | 'sbiadito'
 
@@ -26,11 +26,20 @@ export const LAST_CALL: Record<Diff, number> = { morbida: 90000, giusta: 150000,
 /** Punti in più a chi finisce il round senza errori. Valori scelti con test/bilancia*.ts. */
 export const cleanBonus = (mode: Mode, players: number) => mode === 'conquista' ? 3 : mode === 'gara' || mode === 'dispetti' ? (players > 2 ? 2 : 1) : 0
 const STALE_MS = 3 * 3600_000
+/** Sfida a tempo: da un minuto a una settimana. */
+export const MAX_MINS = 7 * 24 * 60
+const NEXT_MS = 1700, LOST_MS = 2600      // pausa fra una griglia e la successiva: finita, persa
+const OVER_MS = 4000                      // attesa degli ultimi punti prima di chiudere la sfida
+const KEEP_MS = 60000                     // ogni quanto si rinnova la copia lasciata sui broker
+/** Punti di una griglia: uno per ogni gatto trovato da soli, tre in più senza errori. */
+export const CLEAN_POINTS = 3
 const ONLINE_MS = 13000
 const COUNTDOWN_MS = 4000
 
 export interface CatMark { c: number; t: number; h?: 1 }
 export interface Cast { id: string; p: Power; to: string; t: number }
+/** Percorso in una sfida a tempo: griglia in corso e totale di quelle finite. */
+export interface Run { gid: string; i: number; pts: number; grids: number; clean: number; t: number }
 export interface Snap {
   name: string; fur: number; calm: boolean      // calm: niente dispetti
   key: string                                   // partita e round a cui si riferisce
@@ -39,6 +48,7 @@ export interface Snap {
   casts: Cast[]
   done: number; out: number
   react: { e: string; t: number } | null
+  run: Run
 }
 export interface Result { ok: boolean; pts: Record<string, number>; order: string[]; clean?: string[] }   // clean: chi non ha sbagliato mai
 export interface Room {
@@ -52,6 +62,7 @@ export interface Room {
   wins: Record<string, number>                  // partite vinte da sempre in questa stanza
   names: Record<string, [string, number]>       // nome e gatto, anche di chi ora non c'è
   gift: number                                  // pesciolini in più, vinti superando senza errori il livello prima (da soli e insieme)
+  mins: number                                  // durata della sfida a tempo
   daily: string                                 // data della sfida del giorno, o ''
 }
 export interface Used { bulb: number; mouse: number; cat: number }
@@ -63,7 +74,8 @@ export type Msg =
 export interface Envelope { id: string; s: number; m: Msg }
 
 export interface Env {
-  send(e: Envelope): void
+  /** keep: true lascia una copia per chi si collega dopo; false toglie quella vecchia. */
+  send(e: Envelope, keep?: boolean): void
   now(): number
   connected(): boolean
   random(): number
@@ -74,6 +86,11 @@ export interface Env {
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x)
 const num = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
 const nums = (x: unknown) => isObj(x) && Object.values(x).every(num)
+const noRun = (gid = ''): Run => ({ gid, i: 0, pts: 0, grids: 0, clean: 0, t: 0 })
+function readRun(x: unknown): Run {
+  if (!isObj(x) || typeof x.gid !== 'string' || ![x.i, x.pts, x.grids, x.clean].every(v => Number.isInteger(v) && (v as number) >= 0) || !num(x.t)) return noRun()
+  return { gid: x.gid, i: x.i as number, pts: x.pts as number, grids: x.grids as number, clean: x.clean as number, t: x.t }
+}
 /** Una scheda arrivata dalla rete, ripulita; null se non è leggibile. */
 export function readSnap(x: unknown): Snap | null {
   if (!isObj(x) || typeof x.name !== 'string' || typeof x.key !== 'string' || !isObj(x.marks)) return null
@@ -86,13 +103,14 @@ export function readSnap(x: unknown): Snap | null {
     name: x.name.slice(0, 14), fur: num(x.fur) ? x.fur : 0, calm: x.calm === true, key: x.key,
     cats: x.cats, errs: x.errs, marks: x.marks as Snap['marks'], casts: x.casts,
     done: num(x.done) ? x.done : 0, out: num(x.out) ? x.out : 0,
+    run: readRun(x.run),
     react: isObj(re) && typeof re.e === 'string' && num(re.t) ? { e: re.e, t: re.t } : null,
   }
 }
 export function readRoom(x: unknown): Room | null {
   if (!isObj(x) || !num(x.v) || !num(x.round) || !num(x.rounds) || !num(x.n) || !num(x.startAt) || !num(x.passed)) return null
   if (![x.by, x.host, x.gid, x.grid, x.stake].every(s => typeof s === 'string')) return null
-  if (!['lobby', 'play', 'result', 'final'].includes(x.phase as string) || !['gara', 'conquista', 'dispetti', 'coop'].includes(x.mode as string) || !((x.diff as string) in SIZES)) return null
+  if (!['lobby', 'play', 'result', 'final'].includes(x.phase as string) || !['gara', 'conquista', 'dispetti', 'coop', 'tempo'].includes(x.mode as string) || !((x.diff as string) in SIZES)) return null
   if (!Array.isArray(x.roster) || !x.roster.every(s => typeof s === 'string') || !nums(x.delay) || !nums(x.scores) || !isObj(x.easy)) return null
   const n = x.n
   if (x.phase !== 'lobby') {
@@ -100,7 +118,15 @@ export function readRoom(x: unknown): Room | null {
   }
   if (x.phase === 'result' && !isObj(x.last)) return null
   const names = isObj(x.names) ? Object.fromEntries(Object.entries(x.names).filter(([, v]) => Array.isArray(v) && typeof v[0] === 'string' && num(v[1]))) : {}
-  return { ...(x as unknown as Room), wins: nums(x.wins) ? x.wins as Record<string, number> : {}, names: names as Room['names'], gift: x.gift === 1 ? 1 : 0, daily: '' }
+  return { ...(x as unknown as Room), wins: nums(x.wins) ? x.wins as Record<string, number> : {}, names: names as Room['names'], gift: x.gift === 1 ? 1 : 0, mins: num(x.mins) ? Math.min(MAX_MINS, Math.max(1, Math.round(x.mins))) : 10, daily: '' }
+}
+
+/** Griglia numero `i` di una sfida a tempo: la stessa su ogni telefono, senza spedirla. */
+function timedGrid(gid: string, diff: Diff, i: number) {
+  let h = 2166136261
+  for (const ch of `${gid}/${i}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619)
+  const list = SIZES[diff], n = list[Math.min(list.length - 1, i)]
+  return { n, grid: encodeGrid(generate(n, mulberry32(h), ...EFFORT[diff])) }
 }
 
 const uid = (rnd: () => number) => Math.floor(rnd() * 2 ** 48).toString(36)
@@ -127,15 +153,17 @@ export class Session {
   private lastTick = 0
   private unsaved = false
   private savedAt = 0
+  private keptRoom = { v: 0, t: 0 }
+  private keptRun = { s: '', t: 0 }
   private cache = { s: '', grid: null as Grid | null, sol: [] as number[] }
 
   constructor(readonly pid: string, name: string, fur: number, calm: boolean, readonly env: Env, readonly store: string) {
     this.awake = env.now()
-    this.me = { name, fur, calm, key: '', react: null, ...emptyRound() }
+    this.me = { name, fur, calm, key: '', react: null, run: noRun(), ...emptyRound() }
     const raw = env.load(store)
     if (raw) try {
       const o = JSON.parse(raw)
-      if (o.room) this.room = { wins: {}, names: {}, daily: '', gift: 0, ...o.room }
+      if (o.room) this.room = { wins: {}, names: {}, daily: '', gift: 0, mins: 10, ...o.room }
       this.me = { ...this.me, ...o.me, name, fur, calm, react: null }
       this.used = o.used; this.powers = o.powers; this.offset = o.offset ?? 0; this.seq = o.seq ?? 0
       // Da soli il tempo si ferma quando il gioco è chiuso.
@@ -148,9 +176,9 @@ export class Session {
   /** Ora comune alla stanza (quella di chi l'ha creata). */
   now() { return this.env.now() + this.offset }
 
-  private emit(m: Msg) {
+  private emit(m: Msg, keep?: boolean) {
     this.seq = Math.max(this.seq + 1, this.env.now())
-    this.env.send({ id: this.pid, s: this.seq, m })
+    this.env.send({ id: this.pid, s: this.seq, m }, keep)
   }
   hello() { this.emit({ k: 'hello' }); this.publish(true); this.bestRtt = Infinity; this.ping() }
   /** Manda subito l'ultima mossa, se era in attesa. */
@@ -158,13 +186,23 @@ export class Session {
   bye() { this.flush(); this.emit({ k: 'bye' }) }
   private ping() { this.lastPing = this.env.now(); if (!this.leading) this.emit({ k: 'ping', t: this.env.now() }) }
 
-  private sendRoom() { this.lastRoom = this.env.now(); this.emit({ k: 'room', room: this.room! }) }
+  private sendRoom() { 
+    const t = this.lastRoom = this.env.now(), r = this.room!
+    if (r.mode !== 'tempo' || r.phase === 'lobby') { this.emit({ k: 'room', room: r }, false); return }
+    // La sfida a tempo resta sui broker: si entra e si vede chi è in testa anche se gli altri sono scollegati.
+    const keep = this.env.connected() && (this.keptRoom.v !== r.v || t - this.keptRoom.t > KEEP_MS)
+    if (keep) this.keptRoom = { v: r.v, t }
+    this.emit({ k: 'room', room: r }, keep || undefined)
+  }
 
   private publish(force = false) {
     if (!force && this.env.now() - this.lastSent < 150) { this.dirty = true; return }
     this.dirty = false
     this.lastSent = this.env.now()
-    this.emit({ k: 'snap', snap: this.me })
+    const { gid, i, pts, t } = this.me.run, s = `${gid} ${i} ${pts} ${t}`
+    const keep = this.timed && this.env.connected() && (this.keptRun.s !== s || this.env.now() - this.keptRun.t > KEEP_MS)
+    if (keep) this.keptRun = { s, t: this.env.now() }
+    this.emit({ k: 'snap', snap: this.me }, keep || undefined)
   }
   /** Si salvano anche le schede degli altri: chi ricarica ritrova i punti di chi intanto è uscito. */
   private persist() {
@@ -181,7 +219,8 @@ export class Session {
     this.onChange()
   }
 
-  receive(e: Envelope) {
+  /** kept: copia lasciata sul broker, chi l'ha scritta può non essere collegato. */
+  receive(e: Envelope, kept = false) {
     if (!e || typeof e.id !== 'string' || !num(e.s) || !isObj(e.m) || e.id === this.pid) return
     const m = e.m
     // I messaggi arrivano da due broker: i doppioni e quelli superati si scartano.
@@ -189,8 +228,8 @@ export class Session {
     if (e.s <= (this.lastSeq.get(kind) ?? 0)) return
     this.lastSeq.set(kind, e.s)
     const peer = this.peers.get(e.id)
-    if (peer) peer.seen = this.env.now()
-    if (m.k === 'snap') { const snap = readSnap(m.snap); if (snap) { this.peers.set(e.id, { snap, seen: this.env.now() }); this.unsaved = true } }
+    if (peer && !kept) peer.seen = this.env.now()
+    if (m.k === 'snap') { const snap = readSnap(m.snap); if (snap) { this.peers.set(e.id, { snap, seen: kept ? peer?.seen ?? -Infinity : this.env.now() }); this.unsaved = true } }
     else if (m.k === 'room') { const room = readRoom(m.room); if (room) this.adopt(room) }
     else if (m.k === 'hello') {
       this.publish(true)
@@ -218,8 +257,12 @@ export class Session {
     this.changed()
   }
   private syncRound() {
+    if (this.room!.phase === 'lobby') return
+    if (this.timed && this.me.run.gid !== this.room!.gid) this.me = { ...this.me, run: noRun(this.room!.gid) }
     const key = this.key
-    if (this.room!.phase === 'lobby' || key === this.me.key) return
+    if (key !== this.me.key) this.fresh(key)
+  }
+  private fresh(key: string) {
     this.me = { ...this.me, ...emptyRound(), key }
     this.used = { bulb: 0, mouse: 0, cat: 0 }
     this.powers = []
@@ -230,6 +273,7 @@ export class Session {
   get key() { 
     const r = this.room
     if (!r) return ''
+    if (this.timed) return `${r.gid}:t${this.me.run.gid === r.gid ? this.me.run.i : 0}`
     // Anche la griglia fa parte della chiave: due telefoni separati potrebbero aver avviato round diversi.
     let h = 0
     for (let i = 0; i < r.grid.length; i++) h = (Math.imul(h, 31) + r.grid.charCodeAt(i)) >>> 0
@@ -241,11 +285,11 @@ export class Session {
     this.room = {
       v: 1, by: this.pid, host: this.pid, phase: 'lobby', gid: '', mode, diff: 'giusta', rounds: 5, round: 0,
       n: 6, grid: '', startAt: 0, roster: [], delay: {}, easy: {}, handicap: true, stake: '', scores: {}, passed: 0, last: null, gift: 0,
-      wins: {}, names: {}, daily: '',
+      wins: {}, names: {}, daily: '', mins: 10,
     }
     this.changed()
   }
-  configure(p: Partial<Pick<Room, 'mode' | 'diff' | 'rounds' | 'easy' | 'handicap' | 'stake'>>) { if (this.leading) this.setRoom(p) }
+  configure(p: Partial<Pick<Room, 'mode' | 'diff' | 'rounds' | 'mins' | 'easy' | 'handicap' | 'stake'>>) { if (this.leading) this.setRoom(p) }
   profile(p: Partial<Pick<Snap, 'name' | 'fur' | 'calm'>>) { Object.assign(this.me, p); this.changed() }
 
   isOnline(id: string) { return id === this.pid || this.env.now() - (this.peers.get(id)?.seen ?? -Infinity) < ONLINE_MS }
@@ -265,8 +309,43 @@ export class Session {
   }
   /** Scheda di un giocatore solo se riguarda il round in corso. */
   live(id: string): Snap | undefined { const s = this.snapOf(id); return s?.key === this.key ? s : undefined }
-  get playing() { return !!this.room && this.room.roster.includes(this.pid) }
+  get playing() { return !!this.room && (this.timed || this.room.roster.includes(this.pid)) }
   get shared() { return this.room?.mode === 'coop' || this.room?.mode === 'conquista' }
+
+  // ---------- Sfida a tempo ----------
+  /** Una sfida a tempo avviata. Ognuno va avanti per conto suo, sulle stesse griglie nello stesso ordine. */
+  get timed() { return this.room?.mode === 'tempo' && this.room.phase !== 'lobby' }
+  get endAt() { return this.timed ? this.room!.startAt + this.room!.mins * 60000 : 0 }
+  /** Tempo scaduto (o sfida chiusa prima): ognuno se ne accorge da solo, anche se è l'unico collegato. */
+  get timeUp() { return this.timed && (this.room!.phase === 'final' || this.now() > this.endAt + OVER_MS) }
+  private runOf(id: string): Run { const x = this.snapOf(id)?.run; return x && x.gid === this.room!.gid ? x : noRun() }
+  /** Classifica della sfida, sempre ricavata dalle schede: chi si ricollega tardi porta comunque i suoi punti. */
+  standings(): (Run & { id: string })[] {
+    const r = this.room!, ids = new Set([...r.roster, ...[...this.peers].filter(([, p]) => p.snap.run.gid === r.gid).map(([id]) => id)])
+    if (this.me.run.gid === r.gid) ids.add(this.pid)
+    // A pari punti sta davanti chi ci è arrivato prima.
+    return [...ids].map(id => ({ ...this.runOf(id), id })).sort((a, b) => b.pts - a.pts || a.t - b.t || (a.id < b.id ? -1 : 1))
+  }
+  private closeTimed() {
+    const r = this.room!, list = this.standings(), wins = { ...r.wins }, names = { ...r.names }
+    for (const { id } of list) { const p = this.snapOf(id); if (p) names[id] = [p.name, p.fur] }
+    if (list.length > 1 && list[0].pts > list[1].pts) wins[list[0].id] = (wins[list[0].id] ?? 0) + 1
+    this.setRoom({ phase: 'final', wins, names, scores: Object.fromEntries(list.map(x => [x.id, x.pts])) })
+  }
+  private nextGrid() {
+    this.me = { ...this.me, run: { ...this.me.run, i: this.me.run.i + 1 } }
+    this.fresh(this.key)
+    this.changed()
+  }
+  /** Punti della griglia appena finita, per la sfida a tempo e per la classifica pubblica. */
+  earned(): { key: string; pts: number; clean: boolean } | null {
+    const r = this.room
+    if (!r || r.phase === 'lobby' || !this.playing || this.me.key !== this.key) return null
+    if (this.shared ? r.phase !== 'result' || !r.last?.ok || this.cats().size < r.n : !this.me.done) return null
+    const mine = [...this.cats()].filter(([c, id]) => id === this.pid && !this.me.cats.some(x => x.c === c && x.h)).length
+    const clean = !this.me.errs.length
+    return mine ? { key: this.key, pts: mine + (clean ? CLEAN_POINTS : 0), clean } : null
+  }
 
   startMatch() {
     if (!this.leading || !this.env.connected()) return
@@ -276,6 +355,11 @@ export class Session {
   }
   private newRound(round: number, scores: Record<string, number>): Partial<Room> {
     const r = this.room!
+    if (r.mode === 'tempo') {
+      const gid = uid(this.env.random), roster = this.online, names = { ...r.names }
+      for (const id of roster) names[id] = [this.who(id).name, this.who(id).fur]
+      return { gid, phase: 'play', round: 1, gift: 0, names, roster, delay: {}, startAt: this.now() + COUNTDOWN_MS, ...timedGrid(gid, r.diff, 0) }
+    }
     const list = SIZES[r.diff], gift = (r.mode === 'solo' || r.mode === 'coop') && round > 1 && r.phase === 'result' && r.last?.ok && r.last.clean?.length ? 1 : 0
     const n = r.mode === 'solo' ? soloPlan(round).n : list[Math.min(list.length - 1, Math.floor(((round - 1) / r.rounds) * list.length))]
     const g = generate(n, mulberry32(Math.floor(this.env.random() * 2 ** 32)), ...(r.mode === 'solo' ? soloPlan(round).effort : EFFORT[r.diff]))
@@ -311,7 +395,8 @@ export class Session {
   /** Chi conduce può chiudere un round rimasto fermo: contano i risultati fin lì. */
   closeRound() {
     const r = this.room
-    if (r && this.leading && r.phase === 'play' && r.mode !== 'solo') this.finish(this.judge(true)!)
+    if (r && this.leading && this.timed && r.phase === 'play') this.closeTimed()
+    else if (r && this.leading && r.phase === 'play' && r.mode !== 'solo') this.finish(this.judge(true)!)
   }
   private finish(res: Result) {
     const r = this.room!, scores = { ...r.scores }
@@ -322,14 +407,16 @@ export class Session {
 
   // ---------- Griglia ----------
   private get parsed() {
-    const s = this.room!.grid
+    const r = this.room!, i = this.timed ? this.me.run.i : 0, s = i ? `${r.gid}/${r.diff}/${i}` : r.grid
     if (this.cache.s !== s) {
-      const grid = decodeGrid(this.room!.n, s)
+      const x = i ? timedGrid(r.gid, r.diff, i) : r, grid = decodeGrid(x.n, x.grid)
       this.cache = { s, grid, sol: solve(grid, 1)[0] }
     }
     return this.cache
   }
   get grid() { return this.parsed.grid! }
+  /** Lato della griglia che ho davanti. */
+  get n() { return this.timed ? this.grid.n : this.room!.n }
   get solution() { return this.parsed.sol }
 
   /** Gatti giusti visibili a me: casella -> chi l'ha messo. */
@@ -370,7 +457,7 @@ export class Session {
   get blockedUntil() { const e = this.me.errs.at(-1); return this.room!.mode === 'conquista' && e ? e.t + BLOCK_MS : 0 }
   get canPlay() {
     const r = this.room, t = this.now()
-    return !!r && r.phase === 'play' && this.playing && !this.me.done && !this.me.out && t >= this.myStart && t >= this.blockedUntil && !(r.mode === 'coop' && this.lives === 0)
+    return !!r && r.phase === 'play' && this.playing && !this.me.done && !this.me.out && t >= this.myStart && t >= this.blockedUntil && !(this.timed && t >= this.endAt) && !(r.mode === 'coop' && this.lives === 0)
   }
 
   // ---------- Mosse ----------
@@ -417,7 +504,11 @@ export class Session {
     this.me.cats.push(helped ? { c, t, h: 1 } : { c, t })
     if (r.mode === 'dispetti' && !helped && this.me.cats.filter(x => !x.h).length % 2 === 0 && this.powers.length < 3)
       this.powers.push((['nebbia', 'gatto', 'sbiadito'] as Power[])[Math.floor(this.env.random() * 3)])
-    if (!this.shared && this.me.cats.length === r.n) this.me.done = t
+    if (!this.shared && this.me.cats.length === this.n) {
+      this.me.done = t
+      const e = this.timed && this.earned(), run = this.me.run
+      if (e) this.me.run = { ...run, pts: run.pts + e.pts, grids: run.grids + 1, clean: run.clean + (e.clean ? 1 : 0), t }
+    }
     this.changed()
     return 'ok'
   }
@@ -467,7 +558,7 @@ export class Session {
   /** Istante in cui il round si chiude perché qualcuno ha già finito. */
   get deadline() {
     const r = this.room!
-    if (this.shared || r.mode === 'solo') return 0
+    if (this.shared || r.mode === 'solo' || r.mode === 'tempo') return 0
     const d = r.roster.map(id => this.live(id)?.done ?? 0).filter(Boolean)
     return d.length ? Math.min(...d) + LAST_CALL[r.diff] : 0
   }
@@ -493,8 +584,13 @@ export class Session {
     if (t - this.lastSent > 4000) this.publish(true)
     if (this.leading && this.settled && t - this.lastRoom > 4000) this.sendRoom()
     if (t - this.lastPing > (this.bestRtt === Infinity ? 1500 : 20000)) this.ping()
+    if (this.timed && this.room!.phase === 'play') {
+      const end = this.me.done ? this.me.done + NEXT_MS : this.me.out ? this.me.out + LOST_MS : Infinity
+      if (this.now() > end && this.now() < this.endAt) this.nextGrid()
+      if (this.timeUp && this.leading && this.settled) this.closeTimed()
+    }
     const r = this.room
-    if (r && this.leading && this.settled && r.phase === 'play' && this.now() > r.startAt) {
+    if (r && this.leading && this.settled && r.phase === 'play' && !this.timed && this.now() > r.startAt) {
       const res = this.judge()
       if (res) this.finish(res)
     }
@@ -507,7 +603,7 @@ export class Session {
       })
     }
     // Una partita lasciata a metà ieri non deve bloccare la stanza oggi.
-    if (r && r.mode !== 'solo' && this.leading && this.settled && r.phase !== 'lobby' && this.now() - r.startAt > STALE_MS) this.toLobby()
+    if (r && r.mode !== 'solo' && this.leading && this.settled && r.phase !== 'lobby' && this.now() - r.startAt > (this.timed ? r.mins * 60000 + 24 * STALE_MS : STALE_MS)) this.toLobby()
   }
   private judge(force = false): Result | null {
     const r = this.room!, now = this.now()

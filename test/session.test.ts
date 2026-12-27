@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Deducer, effort, encodeGrid, sees, connected, generate, hint, mulberry32, rate, solve } from '../src/game'
 import { LAST_CALL, soloPlan, readRoom, readSnap, type Envelope } from '../src/session'
+import { open, ranking, readPlayer } from '../src/classifica'
 import { World, finish, room, wrongs } from './world'
 
 test('griglie: una soluzione, zone unite, risolvibili con la logica e con gli aiuti', () => {
@@ -402,4 +403,62 @@ test('premio senza errori: da soli e insieme regala un pesciolino al livello dop
   const { w: v, ps: [a, b] } = room(['a', 'b'], 'coop'); finish(a); v.run(4000); assert.equal(b.room!.phase, 'result')
   a.next(); v.run(8000); assert.equal(b.maxLives, 4)
   b.placeCat(wrongs(b)[0]); v.run(1000); finish(a); v.run(4000); a.next(); v.run(8000); assert.equal(b.maxLives, 3)
+})
+
+test('a tempo: stesse griglie nello stesso ordine, punti uguali per tutti, si chiude da sola', () => {
+  for (const loss of [0, .3]) {
+    const { w, ps: [a, b, c] } = room(['a', 'b', 'c'], 'tempo', loss, { mins: 1, diff: 'morbida' })
+    const g0 = encodeGrid(a.grid); assert.equal(encodeGrid(b.grid), g0)
+    finish(a); w.run(3000); assert.equal(a.me.run.i, 1); assert.equal(b.me.run.i, 0); assert.notEqual(encodeGrid(a.grid), g0)
+    finish(b); w.run(3000); assert.equal(encodeGrid(b.grid), encodeGrid(a.grid))
+    b.placeCat(wrongs(b)[0]); finish(b); w.run(3000)                              // un errore: niente premio
+    for (const x of wrongs(c).slice(0, 3)) c.placeCat(x); assert.ok(c.me.out); w.run(4000); assert.equal(c.me.run.i, 1)   // persa: si passa alla prossima
+    const n0 = 6, n1 = 7
+    const want = [['b', n0 + 3 + n1], ['a', n0 + 3], ['c', 0]]
+    for (const s of [a, b, c]) assert.deepEqual(s.standings().map(x => [x.id, x.pts]), want)
+    assert.equal(a.room!.phase, 'play'); w.run(60000)
+    for (const s of [a, b, c]) { assert.equal(s.room!.phase, 'final'); assert.deepEqual(s.room!.wins, { b: 1 }); assert.deepEqual(s.standings().map(x => [x.id, x.pts]), want) }
+    assert.equal(c.placeCat(c.solution[0]), null)
+    a.toLobby(); w.run(5000); a.startMatch(); w.run(9000); assert.deepEqual(b.standings().map(x => x.pts), [0, 0, 0]); assert.equal(encodeGrid(b.grid), encodeGrid(a.grid))
+  }
+})
+test('a tempo: si gioca in momenti diversi, senza mai essere collegati insieme', () => {
+  const w = new World(), a = w.add('a'); a.create('tempo'); a.hello(); w.run(3000)
+  a.configure({ mins: 24 * 60, diff: 'morbida' }); a.startMatch(); w.run(6000); finish(a); w.run(3000)
+  a.bye(); w.off.add('a'); w.run(3600_000)
+  const b = w.add('b', 5000); w.join('b'); assert.ok(b.room && b.canPlay, 'entra anche se chi ha creato non c\'è'); assert.ok(!b.isOnline('a'))
+  assert.deepEqual(b.standings().map(x => [x.id, x.pts]), [['a', 9], ['b', 0]])
+  for (let i = 0; i < 2; i++) { finish(b); w.run(3000) }
+  assert.deepEqual(b.standings().map(x => [x.id, x.pts]), [['b', 19], ['a', 9]])
+  b.bye(); w.off.add('b'); w.run(3600_000)
+  // a riapre il gioco da zero: ritrova la sfida, i suoi punti e quelli di b
+  w.off.delete('a'); const a2 = w.add('a'); w.join('a'); assert.equal(a2.me.run.pts, 9); assert.equal(a2.standings()[0].id, 'b')
+  w.run(24 * 3600_000 / 40); assert.equal(a2.room!.phase, 'play')
+  w.t = a2.endAt + 1000; w.run(60000); assert.equal(a2.room!.phase, 'final'); assert.deepEqual(a2.room!.wins, { b: 1 })
+  a2.toLobby(); assert.ok(!w.kept.has('stanza'), 'la copia della vecchia sfida si toglie')
+})
+test('classifica: contano le griglie finite, non i gatti trovati con l\'aiuto', () => {
+  const w = new World(), s = w.add('s'); s.create('solo'); s.startSolo(1); assert.equal(s.earned(), null)
+  s.useCat(); finish(s); assert.deepEqual([s.earned()!.pts, s.earned()!.clean], [6 + 3, true])
+  const { w: v, ps: [a, b] } = room(['a', 'b'], 'conquista'); const sol = a.solution; for (const c of sol.slice(0, 3)) a.placeCat(c); v.run(1000); b.placeCat(wrongs(b)[0]); v.run(6000); for (const c of sol.slice(3)) b.placeCat(c)
+  assert.equal(a.earned(), null); v.run(4000); assert.equal(a.earned()!.pts, 6); assert.equal(b.earned()!.pts, sol.length - 3)
+})
+test('classifica: finestre di 24 ore e 7 giorni, schede assurde scartate', () => {
+  const now = 1.8e12, h = Math.floor(now / 3600_000), p = (id: string, hours: number[][], more = {}) => readPlayer(id, JSON.stringify({ name: id, fur: 1, at: now, t: now, hours, ...more }), now)
+  const a = p('a', [[h, 10, 1, 1], [h - 23, 5, 1, 0]])!, b = p('b', [[h - 24, 90, 9, 1], [h, 1, 1, 0], [h - 200, 50, 5, 0]])!
+  assert.deepEqual(ranking([a, b], 24, now, 'a').map(x => [x.id, x.pts, x.me]), [['a', 15, true], ['b', 1, false]])
+  assert.deepEqual(ranking([a, b], 168, now, 'a').map(x => [x.id, x.pts]), [['b', 91], ['a', 15]])
+  assert.equal(p('x', [[h, 9999, 1, 0]])!.hours.length, 0); assert.equal(p('x', [[h, 10, 1, 0], [h, 10, 1, 0]])!.hours.length, 1)
+  assert.equal(p('x', [], { t: now + 1e12 }), null); assert.equal(p('x', [], { fur: 77 }), null); assert.equal(readPlayer('x', '{', now), null)
+  assert.equal(p('x', [[h, 5, 1, 0]], { name: '\u202e\n' })!.hours.length, 0); assert.equal(p('x', [], { name: 'a'.repeat(99) })!.name.length, 14)
+})
+test('classifica: una scheda firmata da un altro non vale', async () => {
+  const e = new TextEncoder(), b = (u: ArrayBuffer) => Buffer.from(u).toString('base64url'), now = 1.8e12
+  const mk = async () => { const k = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']) as CryptoKeyPair, raw = await crypto.subtle.exportKey('raw', k.publicKey) as ArrayBuffer; return { k, pub: b(raw), id: b(await crypto.subtle.digest('SHA-256', raw)).slice(0, 22) } }
+  const x = await mk(), y = await mk(), d = JSON.stringify({ name: 'X', fur: 0, at: now, t: now, hours: [] })
+  const s = b(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, x.k.privateKey, e.encode('gattini/classifica-1/' + d)))
+  assert.equal((await open(x.id, JSON.stringify({ k: x.pub, d, s }), now))!.name, 'X')
+  assert.equal(await open(y.id, JSON.stringify({ k: x.pub, d, s }), now), null)
+  assert.equal(await open(y.id, JSON.stringify({ k: y.pub, d, s }), now), null)
+  assert.equal(await open(x.id, JSON.stringify({ k: x.pub, d: d.replace('X', 'Z'), s }), now), null)
 })

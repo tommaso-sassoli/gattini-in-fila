@@ -169,6 +169,8 @@ body:before{content:"";position:fixed;inset:0;z-index:-1;background:linear-gradi
 .score,.who{border-color:var(--line)}
 #code:not(:empty){margin-top:14px}.stanza{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;text-align:left}.stanza b{font:400 30px/1.1 Insegna,Testo,sans-serif;letter-spacing:.06em;white-space:nowrap}
 .codice:not([hidden]){display:flex;gap:8px;margin:10px 0}.codice .field{min-width:0;flex:1;font:400 22px/1.2 Insegna,Testo,sans-serif;letter-spacing:.08em;text-transform:uppercase}.codice .btn{width:auto;margin:0;flex:none}
+.sotto{margin-top:6px}.durata button{font-size:15px;padding:9px 2px}.altro{margin-top:8px}.altro .field{width:auto;min-width:0;flex:1;color:var(--ink)}
+.posto{align-items:center}.posto .pos{width:26px;flex:none;text-align:center;font:400 20px/1 Insegna,Testo,sans-serif}.posto .nm small{display:block;font-size:14px;font-weight:700;color:var(--muted);white-space:normal}.posto .nm small.ora{color:var(--green)}.posto.io{background:#e3c76c;border-radius:14px;margin:0 -8px;padding-left:8px;padding-right:8px}
 /* Telefono di traverso: griglia a sinistra, il resto a destra. */
 @media(orientation:landscape) and (max-height:520px){
 main.play{max-width:860px;display:grid;grid-template-columns:auto minmax(260px,1fr);column-gap:18px;align-content:center;padding-top:8px;padding-bottom:8px}
